@@ -1,0 +1,6 @@
+{
+  "name": "Gestao de Estoque Pro",
+  "description": "Sistema profissional de gestao de estoque para lojas com controle de entradas, saidas, relatorios e permissoes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

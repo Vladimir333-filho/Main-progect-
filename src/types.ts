@@ -1,0 +1,87 @@
+export interface StoreConfig {
+  name: string;
+  location: string;
+  manager: string;
+  conferenceDate: string;
+  phone: string;
+  email: string;
+  mainSupplier: string;
+  supplierContact: string;
+  defaultProfitMargin: number;
+  currency: string;
+}
+
+export interface Product {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  description: string;
+  unit: string;
+  quantity: number;
+  minQuantity: number;
+  costPrice: number;
+  profitMargin: number;
+  sellingPrice: number;
+  totalCost: number;
+  totalSale: number;
+  status: 'OK' | 'BAIXO' | 'FORA';
+  updatedAt: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  company: string;
+  phone: string;
+  email: string;
+  address: string;
+}
+
+export interface Movement {
+  id: string;
+  date: string;
+  type: 'ENTRADA' | 'SAIDA';
+  subType: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  category: string;
+  quantity: number;
+  unitPrice: number;
+  totalValue: number;
+  responsible: string;
+  observation: string;
+}
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  user: string;
+  action: string;
+  details: string;
+}
+
+export interface AppUser {
+  id: string;
+  name: string;
+  email: string;
+  role: 'ADMINISTRADOR' | 'OPERADOR';
+  active: boolean;
+}
+
+export interface DBData {
+  config: StoreConfig;
+  products: Product[];
+  categories: Category[];
+  suppliers: Supplier[];
+  movements: Movement[];
+  auditLogs: AuditLog[];
+  users: AppUser[];
+}
