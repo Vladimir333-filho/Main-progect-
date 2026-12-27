@@ -37,6 +37,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
 
   // Register ADM state
+  const [storeName, setStoreName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -127,6 +128,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          storeName,
           name,
           email,
           password,
@@ -496,6 +498,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <p className="text-xs text-slate-500 mt-1">
                     Registe as credenciais principais da loja
                   </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Nome da Loja / Empresa
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    placeholder="Ex: Loja Online"
+                    value={storeName}
+                    onChange={(e) => setStoreName(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">Esta loja terá os seus próprios produtos, fornecedores, movimentos e utilizadores.</p>
                 </div>
 
                 <div>
