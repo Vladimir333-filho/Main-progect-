@@ -145,3 +145,21 @@ export function assertStoreId(storeId: unknown): asserts storeId is string {
     throw new Error('Sessão sem identificação de loja. Inicie sessão novamente.');
   }
 }
+
+/**
+ * Calls a PostgREST RPC using the server-only Supabase credential.
+ * Function names are restricted to safe SQL identifiers; arguments are
+ * serialized as JSON and never accepted from a URL path.
+ */
+export async function supabaseRpc<T>(
+  functionName: string,
+  args: Record<string, Json>
+): Promise<T> {
+  if (!/^[a-z][a-z0-9_]*$/i.test(functionName)) {
+    throw new Error('Nome de função RPC inválido.');
+  }
+  return supabaseRequest<T>(`/rest/v1/rpc/${functionName}`, {
+    method: 'POST',
+    body: args,
+  });
+}
