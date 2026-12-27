@@ -158,6 +158,16 @@ export async function createOperator(input: {
   return normalizeUser(rows[0]);
 }
 
+
+export async function deleteTenantUser(storeId: string, userId: string): Promise<void> {
+  assertStoreId(storeId);
+  await supabaseRequest('app_users', {
+    method: 'DELETE',
+    query: { store_id: filter(storeId), id: filter(userId) },
+    prefer: 'return=minimal',
+  });
+}
+
 export async function createAuthChallenge(input: {
   id: string;
   storeId: string;
