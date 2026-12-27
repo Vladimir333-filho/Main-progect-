@@ -1,4 +1,7 @@
 -- Durable, store-scoped verification and password-recovery challenges.
+-- Composite key supports an enforced same-store user relationship.
+create unique index if not exists app_users_store_id_id_uidx on public.app_users(store_id, id);
+
 -- Challenges are accessed only by the trusted server using service_role.
 create table if not exists public.auth_challenges (
   id text primary key,
