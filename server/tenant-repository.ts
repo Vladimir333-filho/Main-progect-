@@ -335,6 +335,63 @@ export async function updateStoreConfig(
   return fromDatabaseRow(rows[0], maps.config);
 }
 
+
+export async function applyStockMovement(input: {
+  storeId: string;
+  productId: string;
+  type: 'ENTRADA' | 'SAIDA';
+  quantity: number;
+  subType: string;
+  responsible: string;
+  observation: string;
+  movementId: string;
+  logId: string;
+}): Promise<{ product: Record<string, any>; movement: Record<string, any> }> {
+  assertStoreId(input.storeId);
+  const result = await supabaseRpc<{
+    product: Record<string, any>;
+    movement: Record<string, any>;
+  }>('apply_stock_movement', {
+    p_store_id: input.storeId,
+    p_product_id: input.productId,
+    p_type: input.type,
+    p_quantity: input.quantity,
+    p_sub_type: input.subType,
+    p_responsible: input.responsible,
+    p_observation: input.observation,
+    p_movement_id: input.movementId,
+    p_log_id: input.logId,
+  });
+  return {
+    product: fromDatabaseRow(result.product, maps.product),
+    movement: fromDatabaseRow(result.movement, maps.movement),
+  };
+}
+
+export async function reverseStockMovement(input: {
+  storeId: string;
+  movementId: string;
+  reversalMovementId: string;
+  logId: string;
+  responsible: string;
+}): Promise<{ product: Record<string, any>; movement: Record<string, any> }> {
+  assertStoreId(input.storeId);
+  const result = await supabaseRpc<{
+    product: Record<string, any>;
+    movement: Record<string, any>;
+  }>('reverse_stock_movement', {
+    p_store_id: input.storeId,
+    p_movement_id: input.movementId,
+    p_reversal_movement_id: input.reversalMovementId,
+    p_log_id: input.logId,
+    p_responsible: input.responsible,
+  });
+  return {
+    product: fromDatabaseRow(result.product, maps.product),
+    movement: fromDatabaseRow(result.movement, maps.movement),
+  };
+}
+
 export async function insertAuditLog(
   storeId: string,
   user: string,
