@@ -1,5 +1,5 @@
 name: Integration CI
-# CI validates Vercel API routing, tenant API routes, multi-store signup, recovery flows, storage adapters, migrations, and production build.
+# CI validates Vercel API routing, production server imports, tenant API routes, multi-store signup, recovery flows, storage adapters, migrations, and production build.
 # Validates the integration branch before any production promotion.
 
 on:
