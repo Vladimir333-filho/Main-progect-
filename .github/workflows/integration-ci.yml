@@ -1,5 +1,5 @@
 name: Integration CI
-# CI validates tenant API routes, storage adapters, multi-store registration, migrations, and production build.
+# CI validates tenant API routes, multi-store signup, recovery flows, storage adapters, migrations, and production build.
 # Validates the integration branch before any production promotion.
 
 on:
