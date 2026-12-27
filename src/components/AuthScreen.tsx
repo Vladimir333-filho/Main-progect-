@@ -470,7 +470,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           {/* VIEW: REGISTER */}
           {view === 'register' &&
-            (bootstrapInfo.hasUsers ? (
+            (false ? (
               <div className="space-y-5 text-center">
                 <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
                   <ShieldAlert className="w-6 h-6" />
