@@ -31,16 +31,14 @@ export interface TenantSnapshot {
   users: TenantUser[];
 }
 
-const maps = {
-  config: dbColumns.storeConfig,
-  user: dbColumns.appUser,
-  product: dbColumns.product,
-  movement: dbColumns.movement,
-  audit: dbColumns.auditLog,
-  challenge: dbColumns.authChallenge,
+const maps: Record<string, Record<string, string>> = {
+  config: { ...dbColumns.storeConfig },
+  user: { ...dbColumns.appUser },
+  product: { ...dbColumns.product },
+  movement: { ...dbColumns.movement },
+  audit: { ...dbColumns.auditLog },
+  challenge: { ...dbColumns.authChallenge },
 };
-
-const identity = {};
 const filter = (value: string) => `eq.${value}`;
 
 export function normalizeUser(row: Record<string, any>): TenantUser {
@@ -72,7 +70,7 @@ export async function findUserById(storeId: string, userId: string): Promise<Ten
 
 export async function countUsers(): Promise<number> {
   const rows = await supabaseRequest<{ id: string }[]>('app_users', {
-    query: { select: 'id', limit: '1' },
+    query: { select: 'id' },
   });
   return rows.length;
 }
