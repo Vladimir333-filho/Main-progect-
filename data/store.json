@@ -1,0 +1,35 @@
+{
+  "config": {
+    "name": "Loja Online",
+    "location": "Luanda, Angola",
+    "manager": "Administrador",
+    "conferenceDate": "2026-12-27",
+    "phone": "",
+    "email": "",
+    "mainSupplier": "",
+    "supplierContact": "",
+    "defaultProfitMargin": 30,
+    "currency": "Kz"
+  },
+  "categories": [
+    {
+      "id": "cat-1",
+      "name": "Geral",
+      "description": "Categoria padrão de produtos"
+    }
+  ],
+  "suppliers": [],
+  "products": [],
+  "movements": [],
+  "auditLogs": [
+    {
+      "id": "log-1",
+      "timestamp": "2026-12-27T12:23:12.250Z",
+      "user": "Administrador",
+      "action": "SISTEMA INICIALIZADO",
+      "details": "Base de dados limpa e pronta para receber dados reais."
+    }
+  ],
+  "users": [],
+  "secret": "22acee270754b7d9cca55d69184fa34c7bd7530e59a990a5cb8102177489e85f"
+}

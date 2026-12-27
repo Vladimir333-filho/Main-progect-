@@ -58,6 +58,8 @@ export interface Movement {
   totalValue: number;
   responsible: string;
   observation: string;
+  reversed?: boolean;
+  reversesId?: string;
 }
 
 export interface AuditLog {
@@ -74,6 +76,7 @@ export interface AppUser {
   email: string;
   role: 'ADMINISTRADOR' | 'OPERADOR';
   active: boolean;
+  emailVerified?: boolean;
 }
 
 export interface DBData {
@@ -84,4 +87,11 @@ export interface DBData {
   movements: Movement[];
   auditLogs: AuditLog[];
   users: AppUser[];
+}
+
+export interface BootstrapInfo {
+  hasUsers: boolean;
+  storeName: string;
+  currency: string;
+  emailConfigured?: boolean;
 }

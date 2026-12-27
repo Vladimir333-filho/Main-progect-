@@ -1,21 +1,22 @@
-import React, { useState, useMemo } from 'react';
-import { 
-  Plus, 
-  Search, 
-  FileSpreadsheet, 
-  Trash2, 
-  Edit3, 
-  AlertTriangle, 
-  CheckCircle2, 
-  XCircle, 
-  Filter,
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  Plus,
+  Search,
+  Trash2,
+  Edit3,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
   Upload,
   Download,
-  X
+  X,
+  Eye,
+  ArrowUpDown,
 } from 'lucide-react';
 import { Product, Category, StoreConfig, AppUser } from '../types';
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
+import { ConfirmModal } from './ConfirmModal';
 
 interface InventoryProps {
   products: Product[];
@@ -26,6 +27,7 @@ interface InventoryProps {
   onEditProduct: (id: string, product: Partial<Product>) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
   onImportProducts: (products: Partial<Product>[]) => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
 export const Inventory: React.FC<InventoryProps> = ({
@@ -36,19 +38,24 @@ export const Inventory: React.FC<InventoryProps> = ({
   onAddProduct,
   onEditProduct,
   onDeleteProduct,
-  onImportProducts
+  onImportProducts,
+  onNotify,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [sortBy, setSortBy] = useState<'name' | 'code' | 'quantity' | 'sellingPrice'>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
-  // Modal state
+  // Modals
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  // Form state
   const [formData, setFormData] = useState({
     code: '',
     name: '',
@@ -58,8 +65,12 @@ export const Inventory: React.FC<InventoryProps> = ({
     quantity: 0,
     minQuantity: 5,
     costPrice: 0,
-    profitMargin: storeConfig.defaultProfitMargin
+    profitMargin: storeConfig.defaultProfitMargin,
   });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedCategory, selectedStatus]);
 
   const handleOpenAdd = () => {
     setEditingProduct(null);
@@ -72,7 +83,7 @@ export const Inventory: React.FC<InventoryProps> = ({
       quantity: 10,
       minQuantity: 5,
       costPrice: 100,
-      profitMargin: storeConfig.defaultProfitMargin
+      profitMargin: storeConfig.defaultProfitMargin,
     });
     setIsModalOpen(true);
   };
@@ -88,37 +99,73 @@ export const Inventory: React.FC<InventoryProps> = ({
       quantity: prod.quantity,
       minQuantity: prod.minQuantity,
       costPrice: prod.costPrice,
-      profitMargin: prod.profitMargin
+      profitMargin: prod.profitMargin,
     });
     setIsModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     try {
       if (editingProduct) {
         await onEditProduct(editingProduct.id, formData);
+        onNotify('success', `Produto ${formData.name} atualizado com sucesso.`);
       } else {
         await onAddProduct(formData);
+        onNotify('success', `Produto ${formData.name} cadastrado com sucesso.`);
       }
       setIsModalOpen(false);
     } catch (err: any) {
-      alert(err.message || 'Erro ao guardar produto.');
+      onNotify('error', err.message || 'Erro ao guardar produto.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  // Filtered products
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await onDeleteProduct(deleteTarget.id);
+      onNotify('success', `Produto ${deleteTarget.name} eliminado (histórico preservado).`);
+    } catch (err: any) {
+      onNotify('error', err.message || 'Erro ao eliminar produto.');
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  const toggleSort = (field: 'name' | 'code' | 'quantity' | 'sellingPrice') => {
+    if (sortBy === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortDir('asc');
+    }
+  };
+
   const filteredProducts = useMemo(() => {
-    return products.filter(p => {
-      const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                            p.code.toLowerCase().includes(searchTerm.toLowerCase());
+    const filtered = products.filter((p) => {
+      const matchesSearch =
+        p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        p.code.toLowerCase().includes(searchTerm.toLowerCase());
       const matchesCategory = !selectedCategory || p.category === selectedCategory;
       const matchesStatus = !selectedStatus || p.status === selectedStatus;
       return matchesSearch && matchesCategory && matchesStatus;
     });
-  }, [products, searchTerm, selectedCategory, selectedStatus]);
 
-  // Pagination
+    return [...filtered].sort((a, b) => {
+      const valA = a[sortBy];
+      const valB = b[sortBy];
+      if (typeof valA === 'number' && typeof valB === 'number') {
+        return sortDir === 'asc' ? valA - valB : valB - valA;
+      }
+      return sortDir === 'asc'
+        ? String(valA).localeCompare(String(valB))
+        : String(valB).localeCompare(String(valA));
+    });
+  }, [products, searchTerm, selectedCategory, selectedStatus, sortBy, sortDir]);
+
   const totalPages = Math.ceil(filteredProducts.length / itemsPerPage) || 1;
   const paginatedProducts = filteredProducts.slice(
     (currentPage - 1) * itemsPerPage,
@@ -126,219 +173,388 @@ export const Inventory: React.FC<InventoryProps> = ({
   );
 
   const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('pt-AO', { style: 'currency', currency: storeConfig.currency || 'Kz' }).format(val);
+    const num = Number(val) || 0;
+    const formatted = new Intl.NumberFormat('pt-AO', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(num);
+    return `${formatted} ${storeConfig.currency || 'Kz'}`;
   };
 
-  // Export to Excel
   const exportToExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(filteredProducts.map(p => ({
-      'Código': p.code,
-      'Nome do Produto': p.name,
-      'Categoria': p.category,
-      'Unidade': p.unit,
-      'Quantidade': p.quantity,
-      'Qtd Mínima': p.minQuantity,
-      'Preço Custo': p.costPrice,
-      'Margem (%)': p.profitMargin,
-      'Preço Venda': p.sellingPrice,
-      'Total Custo': p.totalCost,
-      'Total Venda': p.totalSale,
-      'Estado': p.status
-    })));
+    const ws = XLSX.utils.json_to_sheet(
+      filteredProducts.map((p) => ({
+        Código: p.code,
+        'Nome do Produto': p.name,
+        Categoria: p.category,
+        Unidade: p.unit,
+        Quantidade: p.quantity,
+        'Qtd Mínima': p.minQuantity,
+        'Preço Custo': p.costPrice,
+        'Margem (%)': p.profitMargin,
+        'Preço Venda': p.sellingPrice,
+        'Total Custo': p.totalCost,
+        'Total Venda': p.totalSale,
+        Estado: p.status,
+      }))
+    );
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Estoque");
-    XLSX.writeFile(wb, "gestao_estoque_pro.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, 'Estoque');
+    XLSX.writeFile(wb, 'gestao_estoque_pro.xlsx');
+    onNotify('success', 'Planilha Excel exportada com sucesso.');
   };
 
-  // Import from Excel or CSV
+  const exportToCSV = () => {
+    const csv = Papa.unparse(
+      filteredProducts.map((p) => ({
+        Código: p.code,
+        'Nome do Produto': p.name,
+        Categoria: p.category,
+        Unidade: p.unit,
+        Quantidade: p.quantity,
+        'Qtd Mínima': p.minQuantity,
+        'Preço Custo': p.costPrice,
+        'Margem (%)': p.profitMargin,
+        'Preço Venda': p.sellingPrice,
+        Estado: p.status,
+      }))
+    );
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'gestao_estoque_pro.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+    onNotify('success', 'Ficheiro CSV exportado com sucesso.');
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const fileExt = file.name.split('.').pop()?.toLowerCase();
-    if (fileExt === 'csv') {
-      Papa.parse(file, {
-        header: true,
-        complete: async (results) => {
-          const imported = results.data.map((row: any) => ({
-            code: row['Código'] || row['code'] || 'REF-' + Math.floor(Math.random() * 1000),
-            name: row['Nome do Produto'] || row['name'] || 'Produto Sem Nome',
-            category: row['Categoria'] || row['category'] || 'Geral',
-            unit: row['Unidade'] || row['unit'] || 'Un',
-            quantity: Number(row['Quantidade'] || row['quantity'] || 0),
-            minQuantity: Number(row['Qtd Mínima'] || row['minQuantity'] || 5),
-            costPrice: Number(row['Preço Custo'] || row['costPrice'] || 100),
-            profitMargin: Number(row['Margem (%)'] || row['profitMargin'] || storeConfig.defaultProfitMargin)
-          }));
-          await onImportProducts(imported);
-          alert('Produtos importados com sucesso!');
-        }
-      });
-    } else {
-      const reader = new FileReader();
-      reader.onload = async (evt) => {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
-        const wsname = wb.SheetNames[0];
-        const ws = wb.Sheets[wsname];
-        const data = XLSX.utils.sheet_to_json(ws);
-        const imported = data.map((row: any) => ({
-          code: row['Código'] || row['code'] || 'REF-' + Math.floor(Math.random() * 1000),
+    const mapRows = (rows: any[]) =>
+      rows
+        .filter((row) => row['Código'] || row['code'] || row['Nome do Produto'] || row['name'])
+        .map((row: any) => ({
+          code: row['Código'] || row['code'] || 'REF-' + Math.floor(Math.random() * 10000),
           name: row['Nome do Produto'] || row['name'] || 'Produto Sem Nome',
           category: row['Categoria'] || row['category'] || 'Geral',
           unit: row['Unidade'] || row['unit'] || 'Un',
           quantity: Number(row['Quantidade'] || row['quantity'] || 0),
           minQuantity: Number(row['Qtd Mínima'] || row['minQuantity'] || 5),
           costPrice: Number(row['Preço Custo'] || row['costPrice'] || 100),
-          profitMargin: Number(row['Margem (%)'] || row['profitMargin'] || storeConfig.defaultProfitMargin)
+          profitMargin: Number(row['Margem (%)'] || row['profitMargin'] || storeConfig.defaultProfitMargin),
         }));
-        await onImportProducts(imported);
-        alert('Produtos importados com sucesso!');
+
+    const fileExt = file.name.split('.').pop()?.toLowerCase();
+    if (fileExt === 'csv') {
+      Papa.parse(file, {
+        header: true,
+        complete: async (results) => {
+          try {
+            const imported = mapRows(results.data as any[]);
+            await onImportProducts(imported);
+            onNotify('success', `${imported.length} produto(s) importado(s) via CSV.`);
+          } catch (err: any) {
+            onNotify('error', err.message || 'Erro ao importar ficheiro CSV.');
+          }
+        },
+      });
+    } else {
+      const reader = new FileReader();
+      reader.onload = async (evt) => {
+        try {
+          const bstr = evt.target?.result;
+          const wb = XLSX.read(bstr, { type: 'binary' });
+          const wsname = wb.SheetNames[0];
+          const ws = wb.Sheets[wsname];
+          const data = XLSX.utils.sheet_to_json(ws);
+          const imported = mapRows(data as any[]);
+          await onImportProducts(imported);
+          onNotify('success', `${imported.length} produto(s) importado(s) via Excel.`);
+        } catch (err: any) {
+          onNotify('error', err.message || 'Erro ao importar ficheiro Excel.');
+        }
       };
       reader.readAsBinaryString(file);
     }
+    e.target.value = '';
   };
 
+  const statusBadge = (status: Product['status']) => (
+    <span
+      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase whitespace-nowrap ${
+        status === 'OK'
+          ? 'bg-emerald-100 text-emerald-800'
+          : status === 'BAIXO'
+          ? 'bg-amber-100 text-amber-800'
+          : 'bg-rose-100 text-rose-800'
+      }`}
+    >
+      {status === 'OK' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+      {status === 'BAIXO' && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+      {status === 'FORA' && <XCircle className="w-3.5 h-3.5 shrink-0" />}
+      {status}
+    </span>
+  );
+
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-5 sm:space-y-6 pb-12">
       {/* Header actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <h2 className="text-xl font-black text-slate-900">Gestão de Estoque & Produtos</h2>
-          <p className="text-xs text-slate-500">Cadastre, edite e controle o inventário completo da sua loja com cálculo automático de margens.</p>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-black text-slate-900">
+            Gestão de Estoque & Produtos
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+            Cadastre, edite e controle o inventário completo da loja com cálculo automático de margens.
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 cursor-pointer transition-colors border border-slate-300">
-            <Upload className="w-4 h-4 text-slate-600" />
-            <span>Importar Excel/CSV</span>
-            <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} className="hidden" />
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5">
+          <label className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors border border-slate-300">
+            <Upload className="w-4 h-4 text-slate-600 shrink-0" />
+            <span className="truncate">Importar</span>
+            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileUpload} className="hidden" />
           </label>
 
           <button
             onClick={exportToExcel}
-            className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-colors border border-slate-300"
+            className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors border border-slate-300 cursor-pointer"
           >
-            <Download className="w-4 h-4 text-emerald-600" />
-            <span>Exportar Excel</span>
+            <Download className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Excel</span>
+          </button>
+
+          <button
+            onClick={exportToCSV}
+            className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors border border-slate-300 cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span>CSV</span>
           </button>
 
           <button
             onClick={handleOpenAdd}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+            className="col-span-2 sm:col-span-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>Novo Produto</span>
           </button>
         </div>
       </div>
 
-      {/* Filters and search bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+      {/* Filters & search bar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="relative sm:col-span-2 lg:col-span-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
           <input
             type="text"
-            placeholder="Pesquisar por nome ou código..."
+            placeholder="Pesquisar nome ou código..."
             value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
+            onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
           />
         </div>
 
-        <div>
-          <select
-            value={selectedCategory}
-            onChange={e => setSelectedCategory(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 cursor-pointer"
-          >
-            <option value="">Todas as Categorias</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.name}>{c.name}</option>
-            ))}
-          </select>
-        </div>
+        <select
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 cursor-pointer"
+        >
+          <option value="">Todas as Categorias</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.name}>
+              {c.name}
+            </option>
+          ))}
+        </select>
 
-        <div>
-          <select
-            value={selectedStatus}
-            onChange={e => setSelectedStatus(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 cursor-pointer"
-          >
-            <option value="">Todos os Estados</option>
-            <option value="OK">Normal (OK)</option>
-            <option value="BAIXO">Estoque Baixo</option>
-            <option value="FORA">Esgotado (Fora)</option>
-          </select>
-        </div>
+        <select
+          value={selectedStatus}
+          onChange={(e) => setSelectedStatus(e.target.value)}
+          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 cursor-pointer"
+        >
+          <option value="">Todos os Estados</option>
+          <option value="OK">Normal (OK)</option>
+          <option value="BAIXO">Estoque Baixo</option>
+          <option value="FORA">Esgotado (Fora)</option>
+        </select>
+
+        <select
+          value={`${sortBy}:${sortDir}`}
+          onChange={(e) => {
+            const [f, d] = e.target.value.split(':') as any;
+            setSortBy(f);
+            setSortDir(d);
+          }}
+          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 cursor-pointer"
+        >
+          <option value="name:asc">Ordenar: Nome (A-Z)</option>
+          <option value="name:desc">Ordenar: Nome (Z-A)</option>
+          <option value="quantity:asc">Menor Quantidade</option>
+          <option value="quantity:desc">Maior Quantidade</option>
+          <option value="sellingPrice:desc">Maior Preço de Venda</option>
+          <option value="code:asc">Código (A-Z)</option>
+        </select>
       </div>
 
-      {/* Products Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      {/* Mobile Cards View */}
+      <div className="md:hidden space-y-3">
+        {paginatedProducts.length > 0 ? (
+          paginatedProducts.map((prod) => (
+            <div
+              key={prod.id}
+              className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <span className="font-mono text-[11px] font-bold text-slate-400 block">
+                    {prod.code} • {prod.category}
+                  </span>
+                  <h3 className="font-bold text-slate-900 text-sm break-words">{prod.name}</h3>
+                </div>
+                {statusBadge(prod.status)}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl text-xs">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Estoque</span>
+                  <strong className="text-slate-900">
+                    {prod.quantity} {prod.unit}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">P. Custo</span>
+                  <span className="font-medium text-slate-700">{formatCurrency(prod.costPrice)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">P. Venda</span>
+                  <strong className="text-emerald-600">{formatCurrency(prod.sellingPrice)}</strong>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-slate-500">
+                  Total Venda: <strong className="text-slate-900">{formatCurrency(prod.totalSale)}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setDetailProduct(prod)}
+                    className="p-2 bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-600 rounded-xl"
+                    title="Detalhes"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleOpenEdit(prod)}
+                    className="p-2 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 rounded-xl"
+                    title="Editar"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  {currentUser.role === 'ADMINISTRADOR' && (
+                    <button
+                      onClick={() => setDeleteTarget(prod)}
+                      className="p-2 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl"
+                      title="Eliminar"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-slate-400 text-sm">
+            Nenhum produto encontrado.
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Products Table */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-900 text-white text-xs uppercase tracking-wider">
-                <th className="py-4 px-4 font-bold">Código</th>
-                <th className="py-4 px-4 font-bold">Produto</th>
-                <th className="py-4 px-4 font-bold">Categoria</th>
-                <th className="py-4 px-4 font-bold text-center">Qtd Atual</th>
-                <th className="py-4 px-4 font-bold text-right">P. Custo</th>
-                <th className="py-4 px-4 font-bold text-right">P. Venda</th>
-                <th className="py-4 px-4 font-bold text-right">Total Venda</th>
-                <th className="py-4 px-4 font-bold text-center">Estado</th>
-                <th className="py-4 px-4 font-bold text-center">Ações</th>
+                <th className="py-4 px-4 font-bold whitespace-nowrap cursor-pointer" onClick={() => toggleSort('code')}>
+                  <span className="inline-flex items-center gap-1">Código <ArrowUpDown className="w-3 h-3" /></span>
+                </th>
+                <th className="py-4 px-4 font-bold cursor-pointer" onClick={() => toggleSort('name')}>
+                  <span className="inline-flex items-center gap-1">Produto <ArrowUpDown className="w-3 h-3" /></span>
+                </th>
+                <th className="py-4 px-4 font-bold whitespace-nowrap">Categoria</th>
+                <th className="py-4 px-4 font-bold text-center whitespace-nowrap cursor-pointer" onClick={() => toggleSort('quantity')}>
+                  <span className="inline-flex items-center gap-1">Qtd Atual <ArrowUpDown className="w-3 h-3" /></span>
+                </th>
+                <th className="py-4 px-4 font-bold text-right whitespace-nowrap">P. Custo</th>
+                <th className="py-4 px-4 font-bold text-right whitespace-nowrap cursor-pointer" onClick={() => toggleSort('sellingPrice')}>
+                  <span className="inline-flex items-center gap-1">P. Venda <ArrowUpDown className="w-3 h-3" /></span>
+                </th>
+                <th className="py-4 px-4 font-bold text-right whitespace-nowrap">Total Venda</th>
+                <th className="py-4 px-4 font-bold text-center whitespace-nowrap">Estado</th>
+                <th className="py-4 px-4 font-bold text-center whitespace-nowrap">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {paginatedProducts.length > 0 ? (
                 paginatedProducts.map((prod) => (
                   <tr key={prod.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3.5 px-4 font-mono text-xs font-bold text-slate-600">{prod.code}</td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-900">
-                      {prod.name}
-                      {prod.description && <span className="block text-xs text-slate-400 font-normal">{prod.description}</span>}
+                    <td className="py-3.5 px-4 font-mono text-xs font-bold text-slate-600 whitespace-nowrap">
+                      {prod.code}
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4 font-semibold text-slate-900 min-w-[180px]">
+                      {prod.name}
+                      {prod.description && (
+                        <span className="block text-xs text-slate-400 font-normal line-clamp-1">
+                          {prod.description}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-xs font-medium">
                         {prod.category}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-center">
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <span className="font-bold text-slate-900">{prod.quantity}</span>
                       <span className="text-xs text-slate-500 ml-1">{prod.unit}</span>
                       <span className="block text-[10px] text-slate-400">Mín: {prod.minQuantity}</span>
                     </td>
-                    <td className="py-3.5 px-4 text-right font-medium text-slate-700">{formatCurrency(prod.costPrice)}</td>
-                    <td className="py-3.5 px-4 text-right font-bold text-emerald-600">{formatCurrency(prod.sellingPrice)}</td>
-                    <td className="py-3.5 px-4 text-right font-semibold text-slate-900">{formatCurrency(prod.totalSale)}</td>
-                    <td className="py-3.5 px-4 text-center">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold uppercase ${
-                        prod.status === 'OK' ? 'bg-emerald-100 text-emerald-800' :
-                        prod.status === 'BAIXO' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
-                      }`}>
-                        {prod.status === 'OK' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                        {prod.status === 'BAIXO' && <AlertTriangle className="w-3.5 h-3.5" />}
-                        {prod.status === 'FORA' && <XCircle className="w-3.5 h-3.5" />}
-                        {prod.status}
-                      </span>
+                    <td className="py-3.5 px-4 text-right font-medium text-slate-700 whitespace-nowrap">
+                      {formatCurrency(prod.costPrice)}
                     </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
+                    <td className="py-3.5 px-4 text-right font-bold text-emerald-600 whitespace-nowrap">
+                      {formatCurrency(prod.sellingPrice)}
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-semibold text-slate-900 whitespace-nowrap">
+                      {formatCurrency(prod.totalSale)}
+                    </td>
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      {statusBadge(prod.status)}
+                    </td>
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          onClick={() => setDetailProduct(prod)}
+                          className="p-1.5 bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-600 rounded-lg transition-colors cursor-pointer"
+                          title="Consultar Detalhes"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
                         <button
                           onClick={() => handleOpenEdit(prod)}
-                          className="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 rounded-lg transition-colors"
+                          className="p-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 rounded-lg transition-colors cursor-pointer"
                           title="Editar"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
                         {currentUser.role === 'ADMINISTRADOR' && (
                           <button
-                            onClick={async () => {
-                              if (confirm(`Tem certeza que deseja eliminar o produto ${prod.name}?`)) {
-                                await onDeleteProduct(prod.id);
-                              }
-                            }}
-                            className="p-1.5 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-lg transition-colors"
+                            onClick={() => setDeleteTarget(prod)}
+                            className="p-1.5 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
                             title="Eliminar"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -358,78 +574,89 @@ export const Inventory: React.FC<InventoryProps> = ({
             </tbody>
           </table>
         </div>
-
-        {/* Pagination footer */}
-        {totalPages > 1 && (
-          <div className="p-4 border-t border-slate-200 flex items-center justify-between bg-slate-50">
-            <span className="text-xs text-slate-500">
-              Mostrando página <strong className="text-slate-800">{currentPage}</strong> de <strong className="text-slate-800">{totalPages}</strong> ({filteredProducts.length} produtos)
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
-                disabled={currentPage === 1}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white disabled:opacity-50"
-              >
-                Anterior
-              </button>
-              <button
-                onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))}
-                disabled={currentPage === totalPages}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white disabled:opacity-50"
-              >
-                Seguinte
-              </button>
-            </div>
-          </div>
-        )}
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="text-xs text-slate-500">
+            Página <strong className="text-slate-800">{currentPage}</strong> de{' '}
+            <strong className="text-slate-800">{totalPages}</strong> ({filteredProducts.length} produtos)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+              disabled={currentPage === 1}
+              className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white disabled:opacity-50 cursor-pointer"
+            >
+              Anterior
+            </button>
+            <button
+              onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+              disabled={currentPage === totalPages}
+              className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white disabled:opacity-50 cursor-pointer"
+            >
+              Seguinte
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden animate-fadeIn">
-            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
-              <h3 className="font-bold text-base">{editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden animate-fadeIn my-auto">
+            <div className="bg-slate-900 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
+              <h3 className="font-bold text-base">
+                {editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}
+              </h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white p-1">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+            <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Código / Referência</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Código / Referência
+                  </label>
                   <input
                     type="text"
                     required
                     value={formData.code}
-                    onChange={e => setFormData({ ...formData, code: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Nome do Produto</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Nome do Produto
+                  </label>
                   <input
                     type="text"
                     required
                     value={formData.name}
-                    onChange={e => setFormData({ ...formData, name: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Categoria</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Categoria
+                  </label>
                   <select
                     value={formData.category}
-                    onChange={e => setFormData({ ...formData, category: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium cursor-pointer"
                   >
                     {categories.length > 0 ? (
-                      categories.map(c => (
-                        <option key={c.id} value={c.name}>{c.name}</option>
+                      categories.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
                       ))
                     ) : (
                       <option value="Geral">Geral</option>
@@ -438,107 +665,200 @@ export const Inventory: React.FC<InventoryProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Unidade de Medida</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Unidade de Medida
+                  </label>
                   <input
                     type="text"
                     required
                     value={formData.unit}
-                    onChange={e => setFormData({ ...formData, unit: e.target.value })}
+                    onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Quantidade Inicial</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Quantidade Atual
+                  </label>
                   <input
                     type="number"
                     min="0"
                     required
                     value={formData.quantity}
-                    onChange={e => setFormData({ ...formData, quantity: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, quantity: Number(e.target.value) })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Quantidade Mínima</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Quantidade Mínima
+                  </label>
                   <input
                     type="number"
                     min="0"
                     required
                     value={formData.minQuantity}
-                    onChange={e => setFormData({ ...formData, minQuantity: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, minQuantity: Number(e.target.value) })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Preço de Custo ({storeConfig.currency})</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Preço de Custo ({storeConfig.currency})
+                  </label>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     required
                     value={formData.costPrice}
-                    onChange={e => setFormData({ ...formData, costPrice: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, costPrice: Number(e.target.value) })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Margem de Lucro (%)</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Margem de Lucro (%)
+                  </label>
                   <input
                     type="number"
                     step="0.1"
                     min="0"
                     required
                     value={formData.profitMargin}
-                    onChange={e => setFormData({ ...formData, profitMargin: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, profitMargin: Number(e.target.value) })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Descrição</label>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Descrição
+                </label>
                 <textarea
                   rows={2}
                   value={formData.description}
-                  onChange={e => setFormData({ ...formData, description: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                 />
               </div>
 
-              {/* Preview calculated selling price */}
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between text-xs text-emerald-900">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-emerald-900">
                 <div>
                   <p className="font-bold">Preço de Venda Calculado:</p>
-                  <p className="text-[11px] text-emerald-700">Custo + Margem de {formData.profitMargin}%</p>
+                  <p className="text-[11px] text-emerald-700">
+                    Custo + Margem de {formData.profitMargin}%
+                  </p>
                 </div>
-                <div className="text-lg font-black text-emerald-700">
+                <div className="text-base sm:text-lg font-black text-emerald-700 whitespace-nowrap">
                   {formatCurrency(formData.costPrice * (1 + formData.profitMargin / 100))}
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-200 flex justify-end gap-3">
+              <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20"
+                  disabled={saving}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 disabled:opacity-50 cursor-pointer"
                 >
-                  {editingProduct ? 'Guardar Alterações' : 'Cadastrar Produto'}
+                  {saving ? 'A guardar...' : editingProduct ? 'Guardar Alterações' : 'Cadastrar Produto'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Product Details Modal */}
+      {detailProduct && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden animate-fadeIn">
+            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
+              <h3 className="font-bold text-base">Detalhes do Produto</h3>
+              <button onClick={() => setDetailProduct(null)} className="text-slate-400 hover:text-white p-1">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="font-mono text-xs font-bold text-slate-400">{detailProduct.code}</span>
+                  <h4 className="text-lg font-black text-slate-900">{detailProduct.name}</h4>
+                  <p className="text-xs text-slate-500 mt-0.5">{detailProduct.category}</p>
+                </div>
+                {statusBadge(detailProduct.status)}
+              </div>
+
+              {detailProduct.description && (
+                <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  {detailProduct.description}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-slate-500 block">Quantidade Atual</span>
+                  <strong className="text-slate-900 text-sm">
+                    {detailProduct.quantity} {detailProduct.unit}
+                  </strong>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-slate-500 block">Estoque Mínimo</span>
+                  <strong className="text-slate-900 text-sm">
+                    {detailProduct.minQuantity} {detailProduct.unit}
+                  </strong>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-slate-500 block">Preço de Custo</span>
+                  <strong className="text-slate-900 text-sm">{formatCurrency(detailProduct.costPrice)}</strong>
+                </div>
+                <div className="p-3 bg-emerald-50 rounded-xl">
+                  <span className="text-emerald-700 block">Preço de Venda ({detailProduct.profitMargin}%)</span>
+                  <strong className="text-emerald-700 text-sm">{formatCurrency(detailProduct.sellingPrice)}</strong>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-slate-500 block">Valor Total ao Custo</span>
+                  <strong className="text-slate-900 text-sm">{formatCurrency(detailProduct.totalCost)}</strong>
+                </div>
+                <div className="p-3 bg-indigo-50 rounded-xl">
+                  <span className="text-indigo-700 block">Valor Total de Venda</span>
+                  <strong className="text-indigo-700 text-sm">{formatCurrency(detailProduct.totalSale)}</strong>
+                </div>
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end">
+              <button
+                onClick={() => setDetailProduct(null)}
+                className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation */}
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Eliminar Produto"
+        message={`Tem certeza que deseja eliminar "${deleteTarget?.name}" (${deleteTarget?.code})? O histórico de movimentações anteriores será mantido para auditoria.`}
+        confirmLabel="Eliminar Produto"
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

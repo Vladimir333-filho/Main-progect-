@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  DBData, 
-  StoreConfig as StoreConfigType, 
-  Product, 
-  Category, 
-  Supplier, 
-  Movement, 
-  AppUser 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  DBData,
+  StoreConfig as StoreConfigType,
+  Product,
+  Category,
+  Supplier,
+  Movement,
+  AppUser,
+  BootstrapInfo,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
@@ -20,255 +21,329 @@ import { Suppliers } from './components/Suppliers';
 import { Reports } from './components/Reports';
 import { UsersModule } from './components/UsersModule';
 import { UserGuide } from './components/UserGuide';
+import { ToastContainer, ToastMessage } from './components/Toast';
+
+const TOKEN_STORAGE_KEY = 'estoque_pro_token';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authToken, setAuthToken] = useState<string>(
+    () => localStorage.getItem(TOKEN_STORAGE_KEY) || ''
+  );
+
+  const [bootstrapInfo, setBootstrapInfo] = useState<BootstrapInfo>({
+    hasUsers: false,
+    storeName: 'Loja Online',
+    currency: 'Kz',
+  });
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // DB State
   const [storeConfig, setStoreConfig] = useState<StoreConfigType>({
-    name: "Minha Loja Comercial",
-    location: "Insira a localização da loja",
-    manager: "Administrador",
+    name: 'Loja Online',
+    location: 'Luanda, Angola',
+    manager: 'Administrador',
     conferenceDate: new Date().toISOString().split('T')[0],
-    phone: "",
-    email: "",
-    mainSupplier: "",
-    supplierContact: "",
+    phone: '',
+    email: '',
+    mainSupplier: '',
+    supplierContact: '',
     defaultProfitMargin: 30,
-    currency: "MZN"
+    currency: 'Kz',
   });
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [currentUser, setCurrentUser] = useState<AppUser>({
-    id: 'usr-1',
-    name: 'Administrador',
-    email: 'admin@estoque.pro',
-    role: 'ADMINISTRADOR',
-    active: true
+    id: '',
+    name: 'Utilizador',
+    email: '',
+    role: 'OPERADOR',
+    active: true,
   });
 
-  const fetchData = async () => {
-    try {
-      const res = await fetch('/api/store');
-      const data: DBData = await res.json();
-      setStoreConfig(data.config);
-      setProducts(data.products);
-      setCategories(data.categories);
-      setSuppliers(data.suppliers);
-      setMovements(data.movements);
-      setAuditLogs(data.auditLogs);
-      setUsers(data.users);
-      if (data.users.length > 0 && !data.users.some(u => u.id === currentUser.id)) {
-        setCurrentUser(data.users[0]);
-      }
-    } catch (err) {
-      console.error('Error fetching store data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
+  const notify = useCallback((type: 'success' | 'error' | 'info', message: string) => {
+    const id = 'toast-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
   }, []);
 
-  const handleLogin = (user: AppUser) => {
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const fetchBootstrap = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/bootstrap');
+      if (res.ok) {
+        const info: BootstrapInfo = await res.json();
+        setBootstrapInfo(info);
+      }
+    } catch (err) {
+      console.error('Error fetching bootstrap:', err);
+    }
+  }, []);
+
+  const fetchData = useCallback(
+    async (tokenOverride?: string) => {
+      const token = tokenOverride ?? authToken;
+      if (!token) {
+        setIsLoggedIn(false);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const headers = { Authorization: `Bearer ${token}` };
+        const [meRes, storeRes] = await Promise.all([
+          fetch('/api/auth/me', { headers }),
+          fetch('/api/store', { headers }),
+        ]);
+
+        if (meRes.status === 401 || storeRes.status === 401) {
+          localStorage.removeItem(TOKEN_STORAGE_KEY);
+          setAuthToken('');
+          setIsLoggedIn(false);
+          await fetchBootstrap();
+          return;
+        }
+
+        if (!meRes.ok || !storeRes.ok) {
+          throw new Error('Erro ao carregar dados da loja.');
+        }
+
+        const meData = await meRes.json();
+        const data: DBData = await storeRes.json();
+
+        setCurrentUser(meData.user);
+        setStoreConfig(data.config);
+        setProducts(data.products);
+        setCategories(data.categories);
+        setSuppliers(data.suppliers);
+        setMovements(data.movements);
+        setUsers(data.users);
+        setBootstrapInfo({
+          hasUsers: true,
+          storeName: data.config.name,
+          currency: data.config.currency,
+        });
+        setIsLoggedIn(true);
+      } catch (err) {
+        console.error('Error fetching store data:', err);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [authToken, fetchBootstrap]
+  );
+
+  useEffect(() => {
+    const init = async () => {
+      await fetchBootstrap();
+      const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+      if (savedToken) {
+        setAuthToken(savedToken);
+        await fetchData(savedToken);
+      } else {
+        setLoading(false);
+      }
+    };
+    init();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLoginSuccess = async (token: string, user: AppUser) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    setAuthToken(token);
     setCurrentUser(user);
+    setCurrentTab('dashboard');
     setIsLoggedIn(true);
+    await fetchData(token);
+    notify('success', `Bem-vindo, ${user.name}!`);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setAuthToken('');
     setIsLoggedIn(false);
+    setCurrentTab('dashboard');
+    setProducts([]);
+    setMovements([]);
+    setUsers([]);
+    await fetchBootstrap();
   };
 
-  const handleRegisterUser = async (user: { name: string; email: string; password?: string; role: 'ADMINISTRADOR' | 'OPERADOR' }) => {
-    const res = await fetch('/api/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user)
+  const authFetch = async (url: string, options: RequestInit = {}) => {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+        ...(options.headers || {}),
+      },
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Erro ao registar utilizador');
+    if (res.status === 401) {
+      await handleLogout();
+      throw new Error('Sessão expirada. Inicie sessão novamente.');
     }
-    const newUser: AppUser = await res.json();
-    await fetchData();
-    return newUser;
-  };
-
-  const handlePerformLogin = async (email: string, password: string) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
+    const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Credenciais inválidas.');
+      throw new Error(body.error || 'Ocorreu um erro na operação.');
     }
-    const user: AppUser = await res.json();
-    return user;
+    return body;
   };
 
   // API Actions
   const handleSaveConfig = async (newConfig: StoreConfigType) => {
-    const res = await fetch('/api/config', {
+    await authFetch('/api/config', {
       method: 'PUT',
-      headers: { 
-        'Content-Type': 'application/json',
-        'x-user': `${currentUser.name} (${currentUser.role})`
-      },
-      body: JSON.stringify(newConfig)
+      body: JSON.stringify(newConfig),
     });
-    if (res.ok) {
-      await fetchData();
-    }
+    await fetchData();
+    notify('success', 'Configuração da loja guardada com sucesso!');
   };
 
   const handleAddProduct = async (prod: Partial<Product>) => {
-    const res = await fetch('/api/products', {
+    await authFetch('/api/products', {
       method: 'POST',
-      headers: { 
-        'Content-Type': 'application/json',
-        'x-user': `${currentUser.name} (${currentUser.role})`
-      },
-      body: JSON.stringify(prod)
+      body: JSON.stringify(prod),
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Erro ao cadastrar produto');
-    }
     await fetchData();
   };
 
   const handleEditProduct = async (id: string, prod: Partial<Product>) => {
-    const res = await fetch(`/api/products/${id}`, {
+    await authFetch(`/api/products/${id}`, {
       method: 'PUT',
-      headers: { 
-        'Content-Type': 'application/json',
-        'x-user': `${currentUser.name} (${currentUser.role})`
-      },
-      body: JSON.stringify(prod)
+      body: JSON.stringify(prod),
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Erro ao editar produto');
-    }
     await fetchData();
   };
 
   const handleDeleteProduct = async (id: string) => {
-    const res = await fetch(`/api/products/${id}`, {
-      method: 'DELETE',
-      headers: { 'x-user': `${currentUser.name} (${currentUser.role})` }
-    });
-    if (res.ok) {
-      await fetchData();
-    }
+    await authFetch(`/api/products/${id}`, { method: 'DELETE' });
+    await fetchData();
   };
 
   const handleImportProducts = async (importedProducts: Partial<Product>[]) => {
-    const res = await fetch('/api/products/import', {
+    await authFetch('/api/products/import', {
       method: 'POST',
-      headers: { 
-        'Content-Type': 'application/json',
-        'x-user': `${currentUser.name} (${currentUser.role})`
-      },
-      body: JSON.stringify({ products: importedProducts })
+      body: JSON.stringify({ products: importedProducts }),
     });
-    if (res.ok) {
-      await fetchData();
-    }
+    await fetchData();
   };
 
-  const handleRegisterMovement = async (data: any) => {
-    const res = await fetch('/api/movements', {
+  const handleRegisterMovement = async (data: {
+    type: 'ENTRADA' | 'SAIDA';
+    subType: string;
+    productId: string;
+    quantity: number;
+    observation: string;
+  }) => {
+    await authFetch('/api/movements', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...data, responsible: `${currentUser.name} (${currentUser.role})` })
+      body: JSON.stringify(data),
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Erro ao registar movimentação');
-    }
+    await fetchData();
+  };
+
+  const handleReverseMovement = async (id: string) => {
+    await authFetch(`/api/movements/${id}/reverse`, { method: 'POST' });
     await fetchData();
   };
 
   const handleAddCategory = async (cat: { name: string; description: string }) => {
-    await fetch('/api/categories', {
+    await authFetch('/api/categories', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cat)
+      body: JSON.stringify(cat),
     });
     await fetchData();
   };
 
   const handleEditCategory = async (id: string, cat: { name: string; description: string }) => {
-    await fetch(`/api/categories/${id}`, {
+    await authFetch(`/api/categories/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cat)
+      body: JSON.stringify(cat),
     });
     await fetchData();
   };
 
   const handleDeleteCategory = async (id: string) => {
-    await fetch(`/api/categories/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/categories/${id}`, { method: 'DELETE' });
     await fetchData();
   };
 
   const handleAddSupplier = async (sup: Omit<Supplier, 'id'>) => {
-    await fetch('/api/suppliers', {
+    await authFetch('/api/suppliers', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sup)
+      body: JSON.stringify(sup),
     });
     await fetchData();
   };
 
   const handleEditSupplier = async (id: string, sup: Omit<Supplier, 'id'>) => {
-    await fetch(`/api/suppliers/${id}`, {
+    await authFetch(`/api/suppliers/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sup)
+      body: JSON.stringify(sup),
     });
     await fetchData();
   };
 
   const handleDeleteSupplier = async (id: string) => {
-    await fetch(`/api/suppliers/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/suppliers/${id}`, { method: 'DELETE' });
     await fetchData();
   };
 
-  const handleAddUser = async (user: { name: string; email: string; role: 'ADMINISTRADOR' | 'OPERADOR' }) => {
-    await fetch('/api/users', {
+  const handleAddUser = async (user: {
+    name: string;
+    email: string;
+    password: string;
+    recoveryPin?: string;
+    role: 'OPERADOR';
+  }) => {
+    const res = await authFetch('/api/users', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user)
+      body: JSON.stringify(user),
+    });
+    await fetchData();
+    if (res.emailSent) {
+      notify('info', `Email de boas-vindas enviado para ${user.email}.`);
+    }
+  };
+
+  const handleUpdateUser = async (
+    id: string,
+    updates: { active?: boolean; password?: string; recoveryPin?: string }
+  ) => {
+    await authFetch(`/api/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
     });
     await fetchData();
   };
 
   const handleDeleteUser = async (id: string) => {
-    await fetch(`/api/users/${id}`, { method: 'DELETE' });
+    await authFetch(`/api/users/${id}`, { method: 'DELETE' });
     await fetchData();
   };
 
-  const lowStockCount = products.filter(p => p.status === 'BAIXO' || p.status === 'FORA').length;
+  const lowStockCount = products.filter((p) => p.status === 'BAIXO' || p.status === 'FORA').length;
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center text-white">
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center text-white p-4">
         <div className="text-center space-y-4">
           <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm font-semibold tracking-wider">A carregar Gestão de Estoque Pro...</p>
+          <p className="text-sm font-semibold tracking-wider">
+            A carregar Gestão de Estoque Pro...
+          </p>
         </div>
       </div>
     );
@@ -276,19 +351,15 @@ export default function App() {
 
   if (!isLoggedIn) {
     return (
-      <AuthScreen
-        users={users}
-        storeConfig={storeConfig}
-        onLogin={handleLogin}
-        onRegisterUser={handleRegisterUser}
-        onPerformLogin={handlePerformLogin}
-      />
+      <>
+        <AuthScreen bootstrapInfo={bootstrapInfo} onLoginSuccess={handleLoginSuccess} />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-100 flex font-sans text-slate-900 overflow-x-hidden">
-      {/* Sidebar */}
       <Sidebar
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
@@ -298,7 +369,6 @@ export default function App() {
         lowStockCount={lowStockCount}
       />
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col lg:pl-72 min-w-0">
         <Navbar
           setSidebarOpen={setSidebarOpen}
@@ -307,9 +377,10 @@ export default function App() {
           storeConfig={storeConfig}
           lowStockCount={lowStockCount}
           onNavigate={setCurrentTab}
+          onNotify={notify}
         />
 
-        <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto min-w-0">
           {currentTab === 'dashboard' && (
             <Dashboard
               products={products}
@@ -320,10 +391,7 @@ export default function App() {
           )}
 
           {currentTab === 'config' && currentUser.role === 'ADMINISTRADOR' && (
-            <StoreConfig
-              config={storeConfig}
-              onSave={handleSaveConfig}
-            />
+            <StoreConfig config={storeConfig} onSave={handleSaveConfig} />
           )}
 
           {currentTab === 'inventory' && (
@@ -336,6 +404,7 @@ export default function App() {
               onEditProduct={handleEditProduct}
               onDeleteProduct={handleDeleteProduct}
               onImportProducts={handleImportProducts}
+              onNotify={notify}
             />
           )}
 
@@ -344,8 +413,9 @@ export default function App() {
               products={products}
               movements={movements}
               storeConfig={storeConfig}
-              currentUser={currentUser}
               onRegisterMovement={handleRegisterMovement}
+              onReverseMovement={handleReverseMovement}
+              onNotify={notify}
             />
           )}
 
@@ -353,18 +423,22 @@ export default function App() {
             <Categories
               categories={categories}
               products={products}
+              currentUser={currentUser}
               onAddCategory={handleAddCategory}
               onEditCategory={handleEditCategory}
               onDeleteCategory={handleDeleteCategory}
+              onNotify={notify}
             />
           )}
 
           {currentTab === 'suppliers' && (
             <Suppliers
               suppliers={suppliers}
+              currentUser={currentUser}
               onAddSupplier={handleAddSupplier}
               onEditSupplier={handleEditSupplier}
               onDeleteSupplier={handleDeleteSupplier}
+              onNotify={notify}
             />
           )}
 
@@ -374,20 +448,26 @@ export default function App() {
               movements={movements}
               categories={categories}
               storeConfig={storeConfig}
+              onNotify={notify}
             />
           )}
 
           {currentTab === 'users' && currentUser.role === 'ADMINISTRADOR' && (
             <UsersModule
               users={users}
+              currentUser={currentUser}
               onAddUser={handleAddUser}
+              onUpdateUser={handleUpdateUser}
               onDeleteUser={handleDeleteUser}
+              onNotify={notify}
             />
           )}
 
           {currentTab === 'guide' && <UserGuide />}
         </main>
       </div>
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

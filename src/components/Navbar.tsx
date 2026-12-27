@@ -9,6 +9,7 @@ interface NavbarProps {
   storeConfig: StoreConfig;
   lowStockCount: number;
   onNavigate: (tab: string) => void;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -17,81 +18,107 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   storeConfig,
   lowStockCount,
-  onNavigate
+  onNavigate,
+  onNotify,
 }) => {
   const requestPushPermission = () => {
-    if ('Notification' in window) {
-      Notification.requestPermission().then(permission => {
-        if (permission === 'granted') {
-          new Notification('Gestão de Estoque Pro', {
-            body: 'Notificações Push ativadas com sucesso! Receberá alertas de stock baixo.',
-            icon: '/favicon.ico'
-          });
-        } else {
-          alert('Permissão de notificações recusada pelo navegador.');
-        }
-      });
-    } else {
-      alert('O seu navegador não suporta Notificações Push.');
+    if (!('Notification' in window)) {
+      onNotify('info', 'O seu navegador não suporta Notificações Push nativas.');
+      return;
     }
+    if (Notification.permission === 'granted') {
+      new Notification('Gestão de Estoque Pro', {
+        body:
+          lowStockCount > 0
+            ? `Atenção: existem ${lowStockCount} produto(s) com stock baixo ou esgotado.`
+            : 'Notificações Push já estão ativas e a monitorizar o seu estoque.',
+        icon: '/icon.svg',
+      });
+      onNotify('success', 'Notificações Push já estão ativas!');
+      return;
+    }
+    Notification.requestPermission().then((permission) => {
+      if (permission === 'granted') {
+        new Notification('Gestão de Estoque Pro', {
+          body: 'Notificações Push ativadas! Receberá alertas de stock baixo em tempo real.',
+          icon: '/icon.svg',
+        });
+        onNotify('success', 'Notificações Push ativadas com sucesso!');
+      } else {
+        onNotify('error', 'Permissão de notificações recusada pelo navegador.');
+      }
+    });
   };
 
+  const roleLabel = currentUser.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador';
+
   return (
-    <header className="h-20 bg-white border-b border-slate-200 sticky top-0 z-30 px-4 sm:px-6 flex items-center justify-between shadow-xs">
-      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-        <button 
+    <header className="h-16 sm:h-20 bg-white border-b border-slate-200 sticky top-0 z-30 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 shadow-xs">
+      <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
+        <button
           onClick={() => setSidebarOpen(true)}
-          className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors flex-shrink-0"
+          className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
           aria-label="Abrir menu"
         >
           <Menu className="w-6 h-6" />
         </button>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <StoreIcon className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md truncate max-w-[150px] sm:max-w-xs">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <StoreIcon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md truncate">
               {storeConfig.name} ({storeConfig.currency})
             </span>
           </div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">Gestão Comercial & Estoque</h2>
+          <h2 className="text-sm sm:text-lg font-bold text-slate-900 truncate mt-0.5">
+            Gestão Comercial & Estoque
+          </h2>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Push Notification button */}
         <button
           onClick={requestPushPermission}
-          className="p-2.5 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-600 rounded-xl transition-colors shadow-xs flex items-center gap-1.5 text-xs font-bold"
+          className="p-2 sm:px-3 sm:py-2 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer"
           title="Ativar Notificações Push"
         >
-          <BellRing className="w-4 h-4" />
-          <span className="hidden md:inline">Notificações Push</span>
+          <BellRing className="w-4 h-4 shrink-0" />
+          <span className="hidden xl:inline">Notificações Push</span>
         </button>
 
         {/* Low stock alert badge */}
         {lowStockCount > 0 && (
-          <button 
+          <button
             onClick={() => onNavigate('inventory')}
-            className="hidden md:flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1.5 rounded-xl text-xs font-semibold hover:bg-amber-100 transition-colors"
+            className="hidden md:flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1.5 rounded-xl text-xs font-semibold hover:bg-amber-100 transition-colors cursor-pointer"
           >
-            <Bell className="w-4 h-4 text-amber-600 animate-bounce" />
-            <span>{lowStockCount} alerta(s) de estoque</span>
+            <Bell className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="whitespace-nowrap">{lowStockCount} alerta(s)</span>
           </button>
         )}
 
         {/* Current user badge & Logout */}
-        <div className="flex items-center gap-2 bg-slate-100 p-1.5 rounded-2xl border border-slate-200">
-          <div className="flex items-center gap-2 px-2.5 py-1">
-            {currentUser.role === 'ADMINISTRADOR' ? <Shield className="w-4 h-4 text-indigo-600" /> : <UserCheck className="w-4 h-4 text-emerald-600" />}
-            <div className="hidden sm:block text-left">
-              <p className="text-xs font-bold text-slate-900 leading-none">{currentUser.name}</p>
-              <p className="text-[10px] font-semibold text-slate-500 uppercase">{currentUser.role}</p>
+        <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-100 p-1 sm:p-1.5 rounded-2xl border border-slate-200">
+          <div className="flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2">
+            {currentUser.role === 'ADMINISTRADOR' ? (
+              <Shield className="w-4 h-4 text-indigo-600 shrink-0" />
+            ) : (
+              <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            )}
+            <div className="hidden sm:block text-left max-w-[120px]">
+              <p className="text-xs font-bold text-slate-900 leading-tight truncate">
+                {currentUser.name}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-500 uppercase truncate">
+                {roleLabel}
+              </p>
             </div>
           </div>
           <button
             onClick={onLogout}
-            className="p-2 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl transition-colors shadow-xs"
+            className="p-2 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl transition-colors shadow-xs cursor-pointer"
             title="Terminar Sessão"
+            aria-label="Terminar Sessão"
           >
             <LogOut className="w-4 h-4" />
           </button>
