@@ -498,7 +498,7 @@ app.post('/api/auth/verify-email', (req, res) => {
 
   const user = db.users[userIdx];
   if (user.emailVerified !== false) {
-    const token = createSessionToken(user, db.secret!);
+    const token = createSessionToken(user, getSessionSecret());
     return res.json({ token, user: sanitizeUser(user) });
   }
 
