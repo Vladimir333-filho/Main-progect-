@@ -34,7 +34,7 @@ import {
   verifyPasswordResetToken,
   verifySecret,
 } from './auth-service.ts';
-import { fromDatabaseRow, supabaseRequest, dbColumns } from './supabase.ts';
+import { supabaseRequest } from './supabase.ts';
 
 type TenantRequest = Request & { currentUser?: TenantUser };
 type MailSender = (params: {
@@ -208,7 +208,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       await registerStoreAdmin({
         storeId: user.storeId,
         storeName: String(storeName).trim(),
-        storeSlug: createSlug(String(storeName)),
+        storeSlug: `${createSlug(String(storeName))}-${user.storeId.slice(-8)}`,
         userId: user.id,
         userName: user.name,
         email: user.email,
