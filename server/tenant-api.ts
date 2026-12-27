@@ -532,6 +532,35 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     res.json({ success: true });
   }));
 
+
+  router.post('/api/products/import', authenticate, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const snapshot = await getTenantSnapshot(storeId);
+    const items: Record<string, any>[] = Array.isArray(req.body?.products) ? req.body.products : [];
+    const current = await listTenantRows('products', storeId);
+    let count = 0;
+    for (const item of items) {
+      if (!item.code || !item.name) continue;
+      const code = String(item.code).trim().toLowerCase();
+      const existing = current.find((product) => String(product.code).trim().toLowerCase() === code);
+      const next = calculateProduct({
+        ...(existing || {}),
+        ...item,
+        id: existing?.id || createId('prod'),
+      }, Number(snapshot.config.defaultProfitMargin));
+      if (existing) {
+        await updateTenantRow('products', storeId, String(existing.id), next);
+        Object.assign(existing, next);
+      } else {
+        const saved = await insertTenantRow('products', storeId, next);
+        current.push(saved);
+      }
+      count += 1;
+    }
+    await audit(req, 'IMPORTAÇÃO DE PRODUTOS', `${count} produtos importados/atualizados.`);
+    res.json({ success: true, count, products: await listTenantRows('products', storeId) });
+  }));
+
   router.post('/api/movements', authenticate, asyncRoute(async (req, res) => {
     const { type, subType, productId, quantity, observation } = req.body || {};
     const qty = Number(quantity);
