@@ -235,6 +235,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
 
       setResetToken(data.resetToken);
+      setRecoverEmail(data.email || recoverEmail);
       setSuccessMsg('Identidade confirmada! Defina a sua nova senha.');
       setTimeout(() => {
         setSuccessMsg('');
