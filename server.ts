@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
-import { createServer as createViteServer } from 'vite';
 import { supabaseRequest } from './server/supabase.ts';
 import { createTenantApiRouter } from './server/tenant-api.ts';
 
@@ -1301,6 +1300,7 @@ app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
 
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
