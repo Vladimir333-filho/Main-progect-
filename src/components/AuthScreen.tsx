@@ -7,7 +7,6 @@ import {
   User,
   KeyRound,
   ArrowLeft,
-  ShieldAlert,
   Mail,
   RefreshCw,
 } from 'lucide-react';
@@ -469,29 +468,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           )}
 
           {/* VIEW: REGISTER */}
-          {view === 'register' &&
-            (false ? (
-              <div className="space-y-5 text-center">
-                <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
-                  <ShieldAlert className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <h2 className="text-lg font-bold text-slate-900">Cadastro Restrito</h2>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    A conta de <strong>Administrador</strong> já se encontra registada neste
-                    sistema. Apenas o Administrador autenticado pode criar novas contas de{' '}
-                    <strong>Operador de Loja</strong> no painel de Utilizadores.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => switchView('login')}
-                  className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" /> Voltar para Iniciar Sessão
-                </button>
-              </div>
-            ) : (
+          {view === 'register' && (
               <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                 <div className="text-center mb-4">
                   <h2 className="text-lg font-bold text-slate-900">Criar Conta de Administrador</h2>
@@ -605,7 +582,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </button>
                 </div>
               </form>
-            ))}
+          )}
 
           {/* VIEW: VERIFY REGISTRATION EMAIL */}
           {view === 'verify-email' && (
