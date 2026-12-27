@@ -328,7 +328,7 @@ export async function updateStoreConfig(
   const rows = await supabaseRequest<Record<string, any>[]>('store_config', {
     method: 'PATCH',
     query: { store_id: filter(storeId), select: '*' },
-    body: safeUpdates,
+    body: safeUpdates as any,
     prefer: 'return=representation',
   });
   if (!rows[0]) throw new Error('Configuração da loja não encontrada.');
