@@ -101,7 +101,6 @@ interface AppUserRecord {
 }
 
 interface DBData {
-  secret?: string;
   config: StoreConfig;
   products: Product[];
   categories: Category[];
@@ -116,7 +115,6 @@ interface AuthenticatedRequest extends Request {
 }
 
 const initialData: DBData = {
-  secret: crypto.randomBytes(32).toString('hex'),
   config: {
     name: 'Loja Online',
     location: 'Luanda, Angola',
@@ -273,20 +271,20 @@ function readDB(): DBData {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     }
     if (!fs.existsSync(DATA_FILE)) {
-      const seed = { ...initialData, secret: crypto.randomBytes(32).toString('hex') };
+      const seed = { ...initialData };
       fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2), 'utf-8');
       return seed;
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed: DBData = JSON.parse(raw);
-    if (!parsed.secret) {
-      parsed.secret = crypto.randomBytes(32).toString('hex');
+    if ('secret' in parsed) {
+      delete parsed.secret;
       writeDB(parsed);
     }
     return parsed;
   } catch (err) {
     console.error('Error reading DB:', err);
-    return { ...initialData, secret: crypto.randomBytes(32).toString('hex') };
+    return { ...initialData };
   }
 }
 
@@ -299,6 +297,19 @@ function writeDB(data: DBData) {
   } catch (err) {
     console.error('Error writing DB:', err);
   }
+}
+
+
+let developmentSessionSecret: string | undefined;
+
+function getSessionSecret(): string {
+  const configured = process.env.SESSION_SECRET;
+  if (configured && Buffer.byteLength(configured, 'utf8') >= 32) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET é obrigatório em produção e deve ter pelo menos 32 bytes.');
+  }
+  if (!developmentSessionSecret) developmentSessionSecret = crypto.randomBytes(48).toString('hex');
+  return developmentSessionSecret;
 }
 
 function createSessionToken(user: AppUserRecord, secret: string): string {
@@ -369,7 +380,7 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
     return res.status(401).json({ error: 'Sessão expirada ou não autenticada.' });
   }
   const db = readDB();
-  const decoded = verifySessionToken(token, db.secret || '');
+  const decoded = verifySessionToken(token, getSessionSecret());
   if (!decoded) {
     return res.status(401).json({ error: 'Sessão inválida ou expirada. Inicie sessão novamente.' });
   }
@@ -466,7 +477,7 @@ app.post('/api/auth/login', (req, res) => {
     writeDB(db);
   }
 
-  const token = createSessionToken(user, db.secret!);
+  const token = createSessionToken(user, getSessionSecret());
   res.json({ token, user: sanitizeUser(user) });
 });
 
@@ -519,7 +530,7 @@ app.post('/api/auth/verify-email', (req, res) => {
   });
   writeDB(db);
 
-  const token = createSessionToken(db.users[userIdx], db.secret!);
+  const token = createSessionToken(db.users[userIdx], getSessionSecret());
   res.json({ token, user: sanitizeUser(db.users[userIdx]) });
 });
 
@@ -1123,7 +1134,7 @@ app.post('/api/users', async (req, res) => {
       });
     }
 
-    const token = createSessionToken(adminUser, db.secret!);
+    const token = createSessionToken(adminUser, getSessionSecret());
     return res.json({
       token,
       user: sanitizeUser(adminUser),
@@ -1139,7 +1150,7 @@ app.post('/api/users', async (req, res) => {
   // Case 2: System already has an Admin -> require authenticated Admin and strictly create OPERADOR
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const decoded = token ? verifySessionToken(token, db.secret!) : null;
+  const decoded = token ? verifySessionToken(token, getSessionSecret()) : null;
   const requester = decoded ? db.users.find((u) => u.id === decoded.id) : null;
 
   if (!requester || !requester.active || requester.role !== 'ADMINISTRADOR') {
