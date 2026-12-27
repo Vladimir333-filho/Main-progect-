@@ -514,7 +514,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     Email ou Usuário
                   </label>
                   <input
-                    type="text"
+                    type="email"
                     required
                     placeholder="admin@loja.ao"
                     value={email}
