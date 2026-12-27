@@ -251,6 +251,90 @@ export async function getTenantSnapshot(storeId: string): Promise<TenantSnapshot
   };
 }
 
+
+const tenantTables = new Set(['products', 'categories', 'suppliers', 'movements', 'audit_logs']);
+
+export async function listTenantRows(
+  table: 'products' | 'categories' | 'suppliers' | 'movements' | 'audit_logs',
+  storeId: string,
+  order?: string
+): Promise<Record<string, any>[]> {
+  assertStoreId(storeId);
+  if (!tenantTables.has(table)) throw new Error('Tabela não autorizada para consulta multi-loja.');
+  const query: Record<string, string> = { select: '*', store_id: filter(storeId) };
+  if (order) query.order = order;
+  return supabaseRequest<Record<string, any>[]>(table, { query });
+}
+
+export async function insertTenantRow(
+  table: 'products' | 'categories' | 'suppliers' | 'audit_logs',
+  storeId: string,
+  row: Record<string, unknown>
+): Promise<Record<string, any>> {
+  assertStoreId(storeId);
+  if (!tenantTables.has(table)) throw new Error('Tabela não autorizada para inserção multi-loja.');
+  const rows = await supabaseRequest<Record<string, any>[]>(table, {
+    method: 'POST',
+    query: { select: '*' },
+    body: { ...row, store_id: storeId },
+    prefer: 'return=representation',
+  });
+  if (!rows[0]) throw new Error('A gravação não devolveu o registo criado.');
+  return rows[0];
+}
+
+export async function updateTenantRow(
+  table: 'products' | 'categories' | 'suppliers',
+  storeId: string,
+  id: string,
+  updates: Record<string, unknown>
+): Promise<Record<string, any>> {
+  assertStoreId(storeId);
+  if (!tenantTables.has(table)) throw new Error('Tabela não autorizada para atualização multi-loja.');
+  const safeUpdates = { ...updates };
+  delete safeUpdates.id;
+  delete safeUpdates.store_id;
+  const rows = await supabaseRequest<Record<string, any>[]>(table, {
+    method: 'PATCH',
+    query: { store_id: filter(storeId), id: filter(id), select: '*' },
+    body: safeUpdates,
+    prefer: 'return=representation',
+  });
+  if (!rows[0]) throw new Error('Registo não encontrado nesta loja.');
+  return rows[0];
+}
+
+export async function deleteTenantRow(
+  table: 'products' | 'categories' | 'suppliers',
+  storeId: string,
+  id: string
+): Promise<void> {
+  assertStoreId(storeId);
+  if (!tenantTables.has(table)) throw new Error('Tabela não autorizada para eliminação multi-loja.');
+  await supabaseRequest(table, {
+    method: 'DELETE',
+    query: { store_id: filter(storeId), id: filter(id) },
+    prefer: 'return=minimal',
+  });
+}
+
+export async function updateStoreConfig(
+  storeId: string,
+  updates: Record<string, unknown>
+): Promise<Record<string, any>> {
+  assertStoreId(storeId);
+  const safeUpdates = toDatabaseRow(updates, maps.config);
+  delete safeUpdates.store_id;
+  const rows = await supabaseRequest<Record<string, any>[]>('store_config', {
+    method: 'PATCH',
+    query: { store_id: filter(storeId), select: '*' },
+    body: safeUpdates,
+    prefer: 'return=representation',
+  });
+  if (!rows[0]) throw new Error('Configuração da loja não encontrada.');
+  return fromDatabaseRow(rows[0], maps.config);
+}
+
 export async function insertAuditLog(
   storeId: string,
   user: string,
