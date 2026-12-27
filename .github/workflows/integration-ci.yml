@@ -1,4 +1,5 @@
 name: Integration CI
+# Validates the integration branch before any production promotion.
 
 on:
   push:
