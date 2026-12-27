@@ -1,0 +1,146 @@
+/**
+ * Server-only Supabase REST adapter for Gestão de Estoque Pro.
+ *
+ * Do not import this module from browser code. It deliberately uses the
+ * server-side secret key and never exposes it through an API response.
+ */
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SECRET_KEY =
+  process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+export class SupabaseConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SupabaseConfigurationError';
+  }
+}
+
+export class SupabaseRequestError extends Error {
+  status: number;
+  details: string;
+
+  constructor(status: number, details: string) {
+    super(`Supabase request failed (${status}): ${details}`);
+    this.name = 'SupabaseRequestError';
+    this.status = status;
+    this.details = details;
+  }
+}
+
+function getConfig() {
+  if (!SUPABASE_URL || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(SUPABASE_URL)) {
+    throw new SupabaseConfigurationError('SUPABASE_URL não está configurada corretamente no servidor.');
+  }
+  if (!SUPABASE_SECRET_KEY || !SUPABASE_SECRET_KEY.startsWith('sb_secret_') &&
+      !SUPABASE_SECRET_KEY.startsWith('eyJ')) {
+    throw new SupabaseConfigurationError(
+      'Configure SUPABASE_SECRET_KEY (ou SUPABASE_SERVICE_ROLE_KEY legado) apenas no ambiente do servidor.'
+    );
+  }
+  return { url: SUPABASE_URL.replace(/\/$/, ''), key: SUPABASE_SECRET_KEY };
+}
+
+export async function supabaseRequest<T>(
+  tableOrPath: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    query?: Record<string, string>;
+    body?: Json | Json[];
+    prefer?: string;
+    headers?: Record<string, string>;
+  } = {}
+): Promise<T> {
+  const { url, key } = getConfig();
+  const path = tableOrPath.startsWith('/') ? tableOrPath : `/rest/v1/${tableOrPath}`;
+  const query = new URLSearchParams(options.query || {});
+  const endpoint = `${url}${path}${query.size ? `?${query.toString()}` : ''}`;
+
+  const response = await fetch(endpoint, {
+    method: options.method || 'GET',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(options.prefer ? { Prefer: options.prefer } : {}),
+      ...(options.headers || {}),
+    },
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    cache: 'no-store',
+  });
+
+  const raw = await response.text();
+  if (!response.ok) {
+    throw new SupabaseRequestError(response.status, raw || response.statusText);
+  }
+  if (!raw) return undefined as T;
+  return JSON.parse(raw) as T;
+}
+
+export const dbColumns = {
+  storeConfig: {
+    conferenceDate: 'conference_date',
+    mainSupplier: 'main_supplier',
+    supplierContact: 'supplier_contact',
+    defaultProfitMargin: 'default_profit_margin',
+  },
+  appUser: {
+    password: 'password_hash',
+    recoveryPin: 'recovery_pin_hash',
+    emailVerified: 'email_verified',
+    emailVerificationCode: 'email_verification_code_hash',
+    emailVerificationExpires: 'email_verification_expires',
+    emailVerificationAttempts: 'email_verification_attempts',
+  },
+  product: {
+    minQuantity: 'min_quantity',
+    costPrice: 'cost_price',
+    profitMargin: 'profit_margin',
+    sellingPrice: 'selling_price',
+    totalCost: 'total_cost',
+    totalSale: 'total_sale',
+    updatedAt: 'updated_at',
+  },
+  movement: {
+    subType: 'sub_type',
+    productId: 'product_id',
+    productCode: 'product_code',
+    productName: 'product_name',
+    unitPrice: 'unit_price',
+    totalValue: 'total_value',
+    reversesId: 'reverses_id',
+  },
+  auditLog: {
+    timestamp: 'timestamp',
+    user: 'user_name',
+  },
+} as const;
+
+export function toDatabaseRow(value: Record<string, unknown>, mapping: Record<string, string>) {
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) continue;
+    result[mapping[key] || key] = item;
+  }
+  return result;
+}
+
+export function fromDatabaseRow<T extends Record<string, unknown>>(
+  value: Record<string, unknown>,
+  mapping: Record<string, string>
+): T {
+  const reverse = Object.fromEntries(Object.entries(mapping).map(([key, column]) => [column, key]));
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    result[reverse[key] || key] = item;
+  }
+  return result as T;
+}
+
+export function assertStoreId(storeId: unknown): asserts storeId is string {
+  if (typeof storeId !== 'string' || !storeId.trim()) {
+    throw new Error('Sessão sem identificação de loja. Inicie sessão novamente.');
+  }
+}
