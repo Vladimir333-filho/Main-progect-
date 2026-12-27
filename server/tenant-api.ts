@@ -361,13 +361,13 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       return res.status(401).json({ error: 'PIN de recuperação incorreto.' });
     }
     const resetToken = await issueResetToken(user);
-    res.json({ success: true, method: 'pin', resetToken, message: 'Identidade verificada. Defina a nova senha.' });
+    res.json({ success: true, method: 'pin', resetToken, email: user.email, message: 'Identidade verificada. Defina a nova senha.' });
   }));
 
   router.post('/api/auth/verify-recovery-code', asyncRoute(async (req, res) => {
     const { email, code } = req.body || {};
     if (!email || !code) return res.status(400).json({ error: 'Introduza o email e o código recebido.' });
-    const user = await findUserByEmail(String(email));
+    const user = await findUserIdentifier(String(email));
     if (!user) return res.status(404).json({ error: 'Conta não encontrada.' });
     const challenge = await getLatestAuthChallenge(user.storeId, user.id, 'PASSWORD_RECOVERY');
     if (!challenge) return res.status(400).json({ error: 'Código expirado ou não solicitado.' });
@@ -385,11 +385,13 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     if (!resetToken) return res.status(401).json({ error: 'Token de recuperação ausente ou expirado.' });
     if (!newPassword || String(newPassword).length < 8) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 8 caracteres.' });
     const identity = verifyPasswordResetToken(String(resetToken));
-    if (!identity || (email && String(email).trim().toLowerCase() !== identity.id.toLowerCase() && String(email).trim().toLowerCase() !== (await findUserById(identity.storeId, identity.id))?.email.toLowerCase())) {
-      return res.status(401).json({ error: 'Sessão de recuperação inválida. Tente novamente.' });
-    }
+    if (!identity) return res.status(401).json({ error: 'Sessão de recuperação inválida. Tente novamente.' });
     const user = await findUserById(identity.storeId, identity.id);
     if (!user) return res.status(404).json({ error: 'Utilizador não encontrado.' });
+    const identifier = String(email || '').trim().toLowerCase();
+    if (identifier && identifier !== user.email.toLowerCase() && identifier !== user.name.trim().toLowerCase()) {
+      return res.status(401).json({ error: 'A conta indicada não corresponde ao token de recuperação.' });
+    }
     const challenge = await getLatestAuthChallenge(user.storeId, user.id, 'PASSWORD_RECOVERY');
     if (!challenge || !verifySecret(String(resetToken), String(challenge.code_hash))) {
       return res.status(401).json({ error: 'Token de recuperação expirado ou já utilizado.' });
