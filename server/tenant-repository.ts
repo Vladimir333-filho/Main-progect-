@@ -253,6 +253,13 @@ export async function getTenantSnapshot(storeId: string): Promise<TenantSnapshot
 
 
 const tenantTables = new Set(['products', 'categories', 'suppliers', 'movements', 'audit_logs']);
+const tableMaps: Record<string, Record<string, string>> = {
+  products: maps.product,
+  categories: {},
+  suppliers: {},
+  movements: maps.movement,
+  audit_logs: maps.audit,
+};
 
 export async function listTenantRows(
   table: 'products' | 'categories' | 'suppliers' | 'movements' | 'audit_logs',
@@ -263,7 +270,8 @@ export async function listTenantRows(
   if (!tenantTables.has(table)) throw new Error('Tabela não autorizada para consulta multi-loja.');
   const query: Record<string, string> = { select: '*', store_id: filter(storeId) };
   if (order) query.order = order;
-  return supabaseRequest<Record<string, any>[]>(table, { query });
+  const rows = await supabaseRequest<Record<string, any>[]>(table, { query });
+  return rows.map((row) => fromDatabaseRow(row, tableMaps[table]));
 }
 
 export async function insertTenantRow(
@@ -276,11 +284,11 @@ export async function insertTenantRow(
   const rows = await supabaseRequest<Record<string, any>[]>(table, {
     method: 'POST',
     query: { select: '*' },
-    body: { ...row, store_id: storeId },
+    body: { ...toDatabaseRow(row, tableMaps[table]), store_id: storeId } as any,
     prefer: 'return=representation',
   });
   if (!rows[0]) throw new Error('A gravação não devolveu o registo criado.');
-  return rows[0];
+  return fromDatabaseRow(rows[0], tableMaps[table]);
 }
 
 export async function updateTenantRow(
@@ -291,7 +299,7 @@ export async function updateTenantRow(
 ): Promise<Record<string, any>> {
   assertStoreId(storeId);
   if (!tenantTables.has(table)) throw new Error('Tabela não autorizada para atualização multi-loja.');
-  const safeUpdates = { ...updates };
+  const safeUpdates = toDatabaseRow(updates, tableMaps[table]);
   delete safeUpdates.id;
   delete safeUpdates.store_id;
   const rows = await supabaseRequest<Record<string, any>[]>(table, {
@@ -301,7 +309,7 @@ export async function updateTenantRow(
     prefer: 'return=representation',
   });
   if (!rows[0]) throw new Error('Registo não encontrado nesta loja.');
-  return rows[0];
+  return fromDatabaseRow(rows[0], tableMaps[table]);
 }
 
 export async function deleteTenantRow(
