@@ -343,6 +343,7 @@ export async function updateStoreConfig(
   assertStoreId(storeId);
   const safeUpdates = toDatabaseRow(updates, maps.config);
   delete safeUpdates.store_id;
+  delete safeUpdates.id;
   const rows = await supabaseRequest<Record<string, any>[]>('store_config', {
     method: 'PATCH',
     query: { store_id: filter(storeId), select: '*' },
