@@ -55,7 +55,8 @@ export async function supabaseRequest<T>(
   const { url, key } = getConfig();
   const path = tableOrPath.startsWith('/') ? tableOrPath : `/rest/v1/${tableOrPath}`;
   const query = new URLSearchParams(options.query || {});
-  const endpoint = `${url}${path}${query.size ? `?${query.toString()}` : ''}`;
+  const queryString = query.toString();
+  const endpoint = `${url}${path}${queryString ? `?${queryString}` : ''}`;
 
   const response = await fetch(endpoint, {
     method: options.method || 'GET',
