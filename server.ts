@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
 import { createServer as createViteServer } from 'vite';
+import { supabaseRequest } from './server/supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -389,6 +390,28 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 export const app = express();
 app.use(express.json({ limit: '10mb' }));
+
+// Supabase connectivity probe. Never returns keys, credentials or row contents.
+app.get('/api/health/storage', async (_req, res) => {
+  try {
+    await supabaseRequest<Array<{ id: string }>>('stores', {
+      query: { select: 'id', limit: '1' },
+    });
+    return res.json({ configured: true, connected: true, provider: 'supabase' });
+  } catch (error: any) {
+    const missingConfig =
+      !process.env.SUPABASE_URL ||
+      !(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
+    return res.status(503).json({
+      configured: !missingConfig,
+      connected: false,
+      provider: 'supabase',
+      error: missingConfig
+        ? 'Configure SUPABASE_URL e SUPABASE_SECRET_KEY no ambiente do servidor.'
+        : 'Não foi possível estabelecer ligação ao armazenamento.',
+    });
+  }
+});
 
 // Public Bootstrap Info (no sensitive data)
 app.get('/api/auth/bootstrap', (_req, res) => {
