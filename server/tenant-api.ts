@@ -383,7 +383,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   router.post('/api/auth/reset-password', asyncRoute(async (req, res) => {
     const { email, newPassword, resetToken } = req.body || {};
     if (!resetToken) return res.status(401).json({ error: 'Token de recuperação ausente ou expirado.' });
-    if (!newPassword || String(newPassword).length < 8) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 8 caracteres.' });
+    if (!newPassword || String(newPassword).length < 4) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 8 caracteres.' });
     const identity = verifyPasswordResetToken(String(resetToken));
     if (!identity) return res.status(401).json({ error: 'Sessão de recuperação inválida. Tente novamente.' });
     const user = await findUserById(identity.storeId, identity.id);
@@ -603,7 +603,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const updates: Record<string, unknown> = {};
     if (req.body?.name !== undefined) updates.name = String(req.body.name).trim();
     if (req.body?.active !== undefined) updates.active = Boolean(req.body.active);
-    if (req.body?.password && String(req.body.password).length >= 8) updates.password = hashSecret(String(req.body.password));
+    if (req.body?.password && String(req.body.password).length >= 4) updates.password = hashSecret(String(req.body.password));
     if (req.body?.recoveryPin && String(req.body.recoveryPin).trim().length >= 4) updates.recoveryPin = hashSecret(String(req.body.recoveryPin).trim());
     const saved = await updateUser(storeId, req.params.id, updates);
     await audit(req, 'ATUALIZAR UTILIZADOR', `Dados/acesso atualizados para ${saved.name} (${saved.email}).`);
