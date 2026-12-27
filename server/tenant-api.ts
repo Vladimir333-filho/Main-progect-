@@ -15,6 +15,7 @@ import {
   insertTenantRow,
   listTenantRows,
   normalizeUser,
+  type TenantUser,
   recordChallengeAttempt,
   registerStoreAdmin,
   reverseStockMovement,
@@ -32,7 +33,6 @@ import {
   resolveSessionUser,
   verifyPasswordResetToken,
   verifySecret,
-  type TenantUser,
 } from './auth-service.ts';
 import { fromDatabaseRow, supabaseRequest, dbColumns } from './supabase.ts';
 
