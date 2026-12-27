@@ -1,0 +1,594 @@
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import crypto from 'crypto';
+import {
+  applyStockMovement,
+  countUsers,
+  createAuthChallenge,
+  createOperator,
+  deleteTenantRow,
+  deleteTenantUser,
+  findUserByEmail,
+  findUserById,
+  getLatestAuthChallenge,
+  getTenantSnapshot,
+  insertAuditLog,
+  insertTenantRow,
+  listTenantRows,
+  normalizeUser,
+  recordChallengeAttempt,
+  registerStoreAdmin,
+  reverseStockMovement,
+  updateStoreConfig,
+  updateTenantRow,
+  updateUser,
+} from './tenant-repository.ts';
+import {
+  createId,
+  createPasswordResetToken,
+  createSessionToken,
+  createSlug,
+  generateSixDigitCode,
+  hashSecret,
+  resolveSessionUser,
+  verifyPasswordResetToken,
+  verifySecret,
+  type TenantUser,
+} from './auth-service.ts';
+import { fromDatabaseRow, supabaseRequest, dbColumns } from './supabase.ts';
+
+type TenantRequest = Request & { currentUser?: TenantUser };
+type MailSender = (params: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}) => Promise<{ sent: boolean; error?: string }>;
+
+function safeUser(user: TenantUser) {
+  return {
+    id: user.id,
+    storeId: user.storeId,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    active: user.active,
+    emailVerified: user.emailVerified,
+  };
+}
+
+function calculateProduct(input: Record<string, any>, defaultMargin: number) {
+  const costPrice = Math.max(0, Number(input.costPrice) || 0);
+  const profitMargin = input.profitMargin !== undefined
+    ? Math.max(0, Number(input.profitMargin))
+    : defaultMargin;
+  const sellingPrice = costPrice * (1 + profitMargin / 100);
+  const quantity = Math.max(0, Number(input.quantity) || 0);
+  const minQuantity = Math.max(0, Number(input.minQuantity) || 0);
+  return {
+    id: String(input.id || createId('prod')),
+    code: String(input.code || 'REF-000').trim(),
+    name: String(input.name || 'Produto Sem Nome').trim(),
+    category: String(input.category || 'Geral').trim(),
+    description: String(input.description || '').trim(),
+    unit: String(input.unit || 'Un').trim(),
+    quantity,
+    minQuantity,
+    costPrice,
+    profitMargin,
+    sellingPrice: Number(sellingPrice.toFixed(2)),
+    totalCost: Number((quantity * costPrice).toFixed(2)),
+    totalSale: Number((quantity * sellingPrice).toFixed(2)),
+    status: quantity <= 0 ? 'FORA' : quantity <= minQuantity ? 'BAIXO' : 'OK',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function asyncRoute(
+  handler: (req: TenantRequest, res: Response, next: NextFunction) => Promise<unknown>
+) {
+  return (req: Request, res: Response, next: NextFunction) =>
+    Promise.resolve(handler(req as TenantRequest, res, next)).catch(next);
+}
+
+async function findUserIdentifier(identifier: string): Promise<TenantUser | null> {
+  const normalized = identifier.trim().toLowerCase();
+  const byEmail = await findUserByEmail(normalized);
+  if (byEmail) return byEmail;
+  const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
+    query: { select: '*', name: `ilike.${normalized}`, limit: '2' },
+  });
+  if (rows.length > 1) throw new Error('Nome de utilizador ambíguo. Utilize o email para iniciar sessão.');
+  return rows[0] ? normalizeUser(rows[0]) : null;
+}
+
+function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
+  const router = Router();
+
+  const authenticate = asyncRoute(async (req, res, next) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (!token) return res.status(401).json({ error: 'Sessão expirada ou não autenticada.' });
+    const user = await resolveSessionUser(token);
+    if (!user) return res.status(401).json({ error: 'Sessão inválida ou expirada. Inicie sessão novamente.' });
+    req.currentUser = user;
+    next();
+  });
+
+  const adminOnly = (req: TenantRequest, res: Response, next: NextFunction) => {
+    if (req.currentUser?.role !== 'ADMINISTRADOR') {
+      return res.status(403).json({ error: 'Operação exclusiva para Administradores.' });
+    }
+    next();
+  };
+
+  const audit = (req: TenantRequest, action: string, details: string) =>
+    insertAuditLog(
+      req.currentUser!.storeId,
+      `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`,
+      action,
+      details
+    );
+
+  const issueResetToken = async (user: TenantUser) => {
+    const token = createPasswordResetToken(user);
+    await createAuthChallenge({
+      id: createId('challenge'),
+      storeId: user.storeId,
+      userId: user.id,
+      purpose: 'PASSWORD_RECOVERY',
+      codeHash: hashSecret(token),
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    });
+    return token;
+  };
+
+  router.get('/api/auth/bootstrap', asyncRoute(async (_req, res) => {
+    const hasUsers = (await countUsers()) > 0;
+    res.json({
+      hasUsers,
+      storeName: 'Gestão de Estoque Pro',
+      currency: 'Kz',
+      emailConfigured: emailConfigured(),
+    });
+  }));
+
+  router.post('/api/auth/login', asyncRoute(async (req, res) => {
+    const { email, password } = req.body || {};
+    if (!email || !password) return res.status(400).json({ error: 'Preencha o usuário/email e a senha.' });
+    const user = await findUserIdentifier(String(email));
+    if (!user || !verifySecret(String(password), user.password)) {
+      return res.status(401).json({ error: 'Credenciais inválidas. Verifique o usuário e a senha.' });
+    }
+    if (!user.active) return res.status(403).json({ error: 'Esta conta está desativada. Contacte o Administrador.' });
+    if (!user.emailVerified) {
+      return res.status(403).json({
+        code: 'EMAIL_NOT_VERIFIED',
+        email: user.email,
+        error: 'O seu email ainda não foi confirmado. Introduza o código enviado para o seu email.',
+      });
+    }
+    res.json({ token: createSessionToken(user), user: safeUser(user) });
+  }));
+
+  router.get('/api/auth/me', authenticate, asyncRoute(async (req, res) => {
+    res.json({ user: safeUser(req.currentUser!) });
+  }));
+
+  router.post('/api/users', asyncRoute(async (req, res) => {
+    const { name, email, password, recoveryPin, storeName } = req.body || {};
+    if (!name || !email || !password || String(password).length < 4) {
+      return res.status(400).json({ error: 'Nome, email e senha (mín. 4 caracteres) são obrigatórios.' });
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Introduza um endereço de email válido.' });
+    }
+
+    // A non-empty storeName identifies public registration of a new, independent store.
+    if (String(storeName || '').trim()) {
+      if (String(storeName).trim().length < 2 || String(storeName).trim().length > 120) {
+        return res.status(400).json({ error: 'O nome da loja deve ter entre 2 e 120 caracteres.' });
+      }
+      if (!recoveryPin || String(recoveryPin).trim().length < 4) {
+        return res.status(400).json({ error: 'Defina um PIN de recuperação com pelo menos 4 caracteres.' });
+      }
+      const code = generateSixDigitCode();
+      const shouldVerify = emailConfigured();
+      const user: TenantUser = {
+        id: createId('usr'),
+        storeId: createId('store'),
+        name: String(name).trim(),
+        email: cleanEmail,
+        password: hashSecret(String(password)),
+        recoveryPin: hashSecret(String(recoveryPin).trim()),
+        role: 'ADMINISTRADOR',
+        active: true,
+        emailVerified: !shouldVerify,
+      };
+      await registerStoreAdmin({
+        storeId: user.storeId,
+        storeName: String(storeName).trim(),
+        storeSlug: createSlug(String(storeName)),
+        userId: user.id,
+        userName: user.name,
+        email: user.email,
+        passwordHash: user.password!,
+        recoveryPinHash: user.recoveryPin!,
+        emailVerified: !shouldVerify,
+        emailVerificationCodeHash: shouldVerify ? hashSecret(code) : null,
+        emailVerificationExpires: shouldVerify ? Date.now() + 15 * 60 * 1000 : null,
+      });
+      if (shouldVerify) {
+        await createAuthChallenge({
+          id: createId('challenge'),
+          storeId: user.storeId,
+          userId: user.id,
+          purpose: 'EMAIL_VERIFICATION',
+          codeHash: hashSecret(code),
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        });
+        const mail = await sendEmail({
+          to: user.email,
+          subject: `Confirme a sua conta - ${String(storeName).trim()}`,
+          text: `Olá ${user.name}, o seu código de confirmação é ${code}. Válido por 15 minutos.`,
+          html: `<p>Olá <strong>${user.name}</strong>,</p><p>Confirme a sua conta de ${String(storeName).trim()} com o código:</p><h2>${code}</h2><p>Válido por 15 minutos.</p>`,
+        });
+        return res.json({
+          requiresEmailVerification: true,
+          emailSent: mail.sent,
+          email: user.email,
+          user: safeUser(user),
+          message: mail.sent
+            ? `Loja criada! Enviámos um código de confirmação para ${user.email}.`
+            : 'Loja criada, mas o envio do código falhou. Utilize Reenviar Código.',
+        });
+      }
+      return res.json({
+        token: createSessionToken(user),
+        user: safeUser(user),
+        emailSent: false,
+        message: 'Loja e conta de Administrador criadas com sucesso.',
+      });
+    }
+
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const requester = token ? await resolveSessionUser(token) : null;
+    if (!requester || requester.role !== 'ADMINISTRADOR') {
+      return res.status(403).json({ error: 'Para criar um operador, é necessário iniciar sessão como Administrador.' });
+    }
+    const operator = await createOperator({
+      storeId: requester.storeId,
+      userId: createId('usr'),
+      name: String(name),
+      email: cleanEmail,
+      passwordHash: hashSecret(String(password)),
+      recoveryPinHash: recoveryPin ? hashSecret(String(recoveryPin).trim()) : null,
+    });
+    await insertAuditLog(requester.storeId, requester.name, 'CRIAR OPERADOR DE LOJA', `Novo operador: ${operator.name} (${operator.email})`);
+    let emailSent = false;
+    if (emailConfigured()) {
+      const mail = await sendEmail({
+        to: operator.email,
+        subject: 'Conta de Operador criada',
+        text: `Olá ${operator.name}, a sua conta de operador foi criada.`,
+        html: `<p>Olá <strong>${operator.name}</strong>, a sua conta de operador foi criada.</p>`,
+      });
+      emailSent = mail.sent;
+    }
+    res.json({ user: safeUser(operator), emailSent });
+  }));
+
+  router.post('/api/auth/verify-email', asyncRoute(async (req, res) => {
+    const { email, code } = req.body || {};
+    if (!email || !code) return res.status(400).json({ error: 'Introduza o email e o código de confirmação.' });
+    const user = await findUserByEmail(String(email));
+    if (!user) return res.status(404).json({ error: 'Conta não encontrada.' });
+    if (user.emailVerified) return res.json({ token: createSessionToken(user), user: safeUser(user) });
+    const challenge = await getLatestAuthChallenge(user.storeId, user.id, 'EMAIL_VERIFICATION');
+    if (!challenge) return res.status(400).json({ error: 'Código expirado ou não solicitado. Peça um novo código.' });
+    const valid = verifySecret(String(code).trim(), String(challenge.code_hash));
+    const result = await recordChallengeAttempt(challenge, valid);
+    if (result !== 'VERIFIED') {
+      return res.status(result === 'LOCKED' ? 429 : 401).json({
+        error: result === 'EXPIRED' ? 'Código expirado. Solicite outro.' :
+          result === 'LOCKED' ? 'Demasiadas tentativas. Solicite outro código.' :
+          'Código de confirmação incorreto.',
+      });
+    }
+    const verified = await updateUser(user.storeId, user.id, {
+      emailVerified: true,
+      emailVerificationCode: null,
+      emailVerificationExpires: null,
+      emailVerificationAttempts: 0,
+    });
+    await insertAuditLog(user.storeId, user.name, 'CONFIRMAÇÃO DE EMAIL', `Email confirmado: ${user.email}`);
+    res.json({ token: createSessionToken(verified), user: safeUser(verified) });
+  }));
+
+  router.post('/api/auth/resend-verification', asyncRoute(async (req, res) => {
+    const user = await findUserByEmail(String(req.body?.email || ''));
+    if (!user) return res.status(404).json({ error: 'Conta não encontrada.' });
+    if (user.emailVerified) return res.status(409).json({ error: 'Este email já está confirmado.' });
+    if (!emailConfigured()) return res.status(400).json({ emailNotConfigured: true, error: 'Serviço de email não configurado.' });
+    const code = generateSixDigitCode();
+    await createAuthChallenge({
+      id: createId('challenge'), storeId: user.storeId, userId: user.id,
+      purpose: 'EMAIL_VERIFICATION', codeHash: hashSecret(code),
+      expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    });
+    await updateUser(user.storeId, user.id, {
+      emailVerificationCode: hashSecret(code),
+      emailVerificationExpires: Date.now() + 15 * 60 * 1000,
+      emailVerificationAttempts: 0,
+    });
+    const config = await getTenantSnapshot(user.storeId);
+    const mail = await sendEmail({
+      to: user.email,
+      subject: `Código de confirmação - ${config.config.name}`,
+      text: `Olá ${user.name}, o seu código é ${code}. Válido por 15 minutos.`,
+      html: `<p>Olá <strong>${user.name}</strong>, o seu código de confirmação é <strong>${code}</strong>. Válido por 15 minutos.</p>`,
+    });
+    if (!mail.sent) return res.status(502).json({ emailSent: false, error: 'Não foi possível enviar o email. Tente novamente.' });
+    res.json({ emailSent: true, message: `Novo código enviado para ${user.email}.` });
+  }));
+
+  router.post('/api/auth/recover', asyncRoute(async (req, res) => {
+    const { email, recoveryPin, mode } = req.body || {};
+    if (!email) return res.status(400).json({ error: 'Introduza o usuário ou email da conta.' });
+    const user = await findUserIdentifier(String(email));
+    if (!user) return res.status(404).json({ error: 'Conta não encontrada no sistema.' });
+    const useEmail = mode === 'email' || (!recoveryPin && mode !== 'pin');
+    if (useEmail) {
+      if (!emailConfigured()) return res.status(400).json({ emailNotConfigured: true, error: 'Serviço de email não configurado. Utilize o PIN de recuperação.' });
+      const code = generateSixDigitCode();
+      await createAuthChallenge({
+        id: createId('challenge'), storeId: user.storeId, userId: user.id,
+        purpose: 'PASSWORD_RECOVERY', codeHash: hashSecret(code),
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      });
+      const config = await getTenantSnapshot(user.storeId);
+      const mail = await sendEmail({
+        to: user.email,
+        subject: `Recuperação de senha - ${config.config.name}`,
+        text: `Olá ${user.name}, o código de recuperação é ${code}. Válido por 15 minutos.`,
+        html: `<p>Olá <strong>${user.name}</strong>, o código de recuperação é <strong>${code}</strong>. Válido por 15 minutos.</p>`,
+      });
+      if (!mail.sent) return res.status(502).json({ emailSent: false, error: 'Não foi possível enviar o email. Utilize o PIN de recuperação.' });
+      return res.json({ success: true, method: 'email', emailSent: true, email: user.email, message: `Enviámos um código para ${user.email}.` });
+    }
+    if (!user.recoveryPin || !verifySecret(String(recoveryPin || '').trim(), user.recoveryPin)) {
+      return res.status(401).json({ error: 'PIN de recuperação incorreto.' });
+    }
+    const resetToken = await issueResetToken(user);
+    res.json({ success: true, method: 'pin', resetToken, message: 'Identidade verificada. Defina a nova senha.' });
+  }));
+
+  router.post('/api/auth/verify-recovery-code', asyncRoute(async (req, res) => {
+    const { email, code } = req.body || {};
+    if (!email || !code) return res.status(400).json({ error: 'Introduza o email e o código recebido.' });
+    const user = await findUserByEmail(String(email));
+    if (!user) return res.status(404).json({ error: 'Conta não encontrada.' });
+    const challenge = await getLatestAuthChallenge(user.storeId, user.id, 'PASSWORD_RECOVERY');
+    if (!challenge) return res.status(400).json({ error: 'Código expirado ou não solicitado.' });
+    const valid = verifySecret(String(code).trim(), String(challenge.code_hash));
+    const result = await recordChallengeAttempt(challenge, valid);
+    if (result !== 'VERIFIED') {
+      return res.status(result === 'LOCKED' ? 429 : 401).json({ error: result === 'EXPIRED' ? 'Código expirado.' : result === 'LOCKED' ? 'Demasiadas tentativas. Solicite outro código.' : 'Código incorreto.' });
+    }
+    const resetToken = await issueResetToken(user);
+    res.json({ success: true, resetToken, message: 'Código confirmado. Defina a nova senha.' });
+  }));
+
+  router.post('/api/auth/reset-password', asyncRoute(async (req, res) => {
+    const { email, newPassword, resetToken } = req.body || {};
+    if (!resetToken) return res.status(401).json({ error: 'Token de recuperação ausente ou expirado.' });
+    if (!newPassword || String(newPassword).length < 8) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 8 caracteres.' });
+    const identity = verifyPasswordResetToken(String(resetToken));
+    if (!identity || (email && String(email).trim().toLowerCase() !== identity.id.toLowerCase() && String(email).trim().toLowerCase() !== (await findUserById(identity.storeId, identity.id))?.email.toLowerCase())) {
+      return res.status(401).json({ error: 'Sessão de recuperação inválida. Tente novamente.' });
+    }
+    const user = await findUserById(identity.storeId, identity.id);
+    if (!user) return res.status(404).json({ error: 'Utilizador não encontrado.' });
+    const challenge = await getLatestAuthChallenge(user.storeId, user.id, 'PASSWORD_RECOVERY');
+    if (!challenge || !verifySecret(String(resetToken), String(challenge.code_hash))) {
+      return res.status(401).json({ error: 'Token de recuperação expirado ou já utilizado.' });
+    }
+    const result = await recordChallengeAttempt(challenge, true);
+    if (result !== 'VERIFIED') return res.status(401).json({ error: 'Token de recuperação expirado ou já utilizado.' });
+    await updateUser(user.storeId, user.id, { password: hashSecret(String(newPassword)), emailVerified: true });
+    await insertAuditLog(user.storeId, user.name, 'REDEFINIÇÃO DE SENHA', `Senha redefinida para ${user.email}.`);
+    res.json({ success: true, message: 'Senha redefinida com sucesso!' });
+  }));
+
+  router.get('/api/store', authenticate, asyncRoute(async (req, res) => {
+    const snapshot = await getTenantSnapshot(req.currentUser!.storeId);
+    res.json({
+      ...snapshot,
+      auditLogs: req.currentUser!.role === 'ADMINISTRADOR' ? snapshot.auditLogs : [],
+      users: req.currentUser!.role === 'ADMINISTRADOR' ? snapshot.users.map(safeUser) : [],
+    });
+  }));
+
+  router.put('/api/config', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const before = await getTenantSnapshot(storeId);
+    const config = await updateStoreConfig(storeId, req.body || {});
+    if (req.body?.defaultProfitMargin !== undefined) {
+      const products = await listTenantRows('products', storeId);
+      for (const product of products) {
+        await updateTenantRow('products', storeId, String(product.id), calculateProduct(product, Number(config.defaultProfitMargin)));
+      }
+    }
+    await audit(req, 'ATUALIZAR CONFIGURAÇÃO', `Configuração atualizada: ${config.name} (${config.currency}). Anterior: ${before.config.name}.`);
+    res.json(config);
+  }));
+
+  router.post('/api/products', authenticate, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const snapshot = await getTenantSnapshot(storeId);
+    const product = calculateProduct(req.body || {}, Number(snapshot.config.defaultProfitMargin));
+    const products = await listTenantRows('products', storeId);
+    if (products.some((item) => String(item.code).toLowerCase() === product.code.toLowerCase())) {
+      return res.status(400).json({ error: 'Já existe um produto com este código/referência.' });
+    }
+    const saved = await insertTenantRow('products', storeId, product);
+    await audit(req, 'CADASTRAR PRODUTO', `Produto cadastrado: ${product.code} - ${product.name} (Qtd: ${product.quantity}).`);
+    res.json(saved);
+  }));
+
+  router.put('/api/products/:id', authenticate, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const products = await listTenantRows('products', storeId);
+    const current = products.find((item) => item.id === req.params.id);
+    if (!current) return res.status(404).json({ error: 'Produto não encontrado.' });
+    if (req.body?.code && products.some((item) => item.id !== current.id && String(item.code).toLowerCase() === String(req.body.code).trim().toLowerCase())) {
+      return res.status(400).json({ error: 'Já existe outro produto com este código/referência.' });
+    }
+    const config = await getTenantSnapshot(storeId);
+    const updated = calculateProduct({ ...current, ...req.body, id: current.id }, Number(config.config.defaultProfitMargin));
+    const saved = await updateTenantRow('products', storeId, String(current.id), updated);
+    await audit(req, 'EDITAR PRODUTO', `Produto atualizado: ${updated.code} - ${updated.name}.`);
+    res.json(saved);
+  }));
+
+  router.delete('/api/products/:id', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const products = await listTenantRows('products', storeId);
+    const product = products.find((item) => item.id === req.params.id);
+    if (!product) return res.status(404).json({ error: 'Produto não encontrado.' });
+    await deleteTenantRow('products', storeId, String(product.id));
+    await audit(req, 'ELIMINAR PRODUTO', `Produto eliminado: ${product.code} - ${product.name}.`);
+    res.json({ success: true });
+  }));
+
+  router.post('/api/categories', authenticate, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const name = String(req.body?.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Nome da categoria é obrigatório.' });
+    const categories = await listTenantRows('categories', storeId);
+    if (categories.some((item) => String(item.name).toLowerCase() === name.toLowerCase())) {
+      return res.status(400).json({ error: 'Já existe uma categoria com este nome.' });
+    }
+    const saved = await insertTenantRow('categories', storeId, {
+      id: createId('cat'), name, description: String(req.body?.description || '').trim(),
+    });
+    res.json(saved);
+  }));
+
+  router.put('/api/categories/:id', authenticate, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const categories = await listTenantRows('categories', storeId);
+    const current = categories.find((item) => item.id === req.params.id);
+    if (!current) return res.status(404).json({ error: 'Categoria não encontrada.' });
+    const name = String(req.body?.name || current.name).trim();
+    const saved = await updateTenantRow('categories', storeId, String(current.id), {
+      name,
+      description: req.body?.description !== undefined ? String(req.body.description).trim() : current.description,
+    });
+    if (name !== current.name) {
+      const products = await listTenantRows('products', storeId);
+      for (const product of products.filter((item) => item.category === current.name)) {
+        await updateTenantRow('products', storeId, String(product.id), { category: name });
+      }
+    }
+    res.json(saved);
+  }));
+
+  router.delete('/api/categories/:id', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const categories = await listTenantRows('categories', storeId);
+    const category = categories.find((item) => item.id === req.params.id);
+    if (!category) return res.status(404).json({ error: 'Categoria não encontrada.' });
+    const products = await listTenantRows('products', storeId);
+    if (products.some((item) => item.category === category.name)) {
+      return res.status(400).json({ error: 'Não é possível eliminar uma categoria que possui produtos associados.' });
+    }
+    await deleteTenantRow('categories', storeId, String(category.id));
+    res.json({ success: true });
+  }));
+
+  router.post('/api/suppliers', authenticate, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    const supplier = {
+      id: createId('sup'),
+      name: String(req.body?.name || '').trim(),
+      company: String(req.body?.company || '').trim(),
+      phone: String(req.body?.phone || '').trim(),
+      email: String(req.body?.email || '').trim(),
+      address: String(req.body?.address || '').trim(),
+    };
+    if (!supplier.name) return res.status(400).json({ error: 'Nome do fornecedor é obrigatório.' });
+    res.json(await insertTenantRow('suppliers', storeId, supplier));
+  }));
+
+  router.put('/api/suppliers/:id', authenticate, asyncRoute(async (req, res) => {
+    const saved = await updateTenantRow('suppliers', req.currentUser!.storeId, req.params.id, req.body || {});
+    res.json(saved);
+  }));
+
+  router.delete('/api/suppliers/:id', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    await deleteTenantRow('suppliers', req.currentUser!.storeId, req.params.id);
+    res.json({ success: true });
+  }));
+
+  router.post('/api/movements', authenticate, asyncRoute(async (req, res) => {
+    const { type, subType, productId, quantity, observation } = req.body || {};
+    const qty = Number(quantity);
+    if (!Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'Quantidade inválida. Deve ser um número inteiro superior a zero.' });
+    if (type !== 'ENTRADA' && type !== 'SAIDA') return res.status(400).json({ error: 'Tipo de movimentação inválido.' });
+    const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
+    const result = await applyStockMovement({
+      storeId: req.currentUser!.storeId,
+      productId: String(productId || ''),
+      type,
+      quantity: qty,
+      subType: String(subType || ''),
+      responsible,
+      observation: String(observation || '').trim(),
+      movementId: createId('mov'),
+      logId: createId('log'),
+    });
+    res.json(result);
+  }));
+
+  router.post('/api/movements/:id/reverse', authenticate, asyncRoute(async (req, res) => {
+    const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
+    const result = await reverseStockMovement({
+      storeId: req.currentUser!.storeId,
+      movementId: req.params.id,
+      reversalMovementId: createId('mov'),
+      logId: createId('log'),
+      responsible,
+    });
+    res.json(result);
+  }));
+
+  router.put('/api/users/:id', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    const storeId = req.currentUser!.storeId;
+    if (req.params.id === req.currentUser!.id && req.body?.active === false) {
+      return res.status(400).json({ error: 'Não pode desativar a sua própria conta de Administrador.' });
+    }
+    const updates: Record<string, unknown> = {};
+    if (req.body?.name !== undefined) updates.name = String(req.body.name).trim();
+    if (req.body?.active !== undefined) updates.active = Boolean(req.body.active);
+    if (req.body?.password && String(req.body.password).length >= 8) updates.password = hashSecret(String(req.body.password));
+    if (req.body?.recoveryPin && String(req.body.recoveryPin).trim().length >= 4) updates.recoveryPin = hashSecret(String(req.body.recoveryPin).trim());
+    const saved = await updateUser(storeId, req.params.id, updates);
+    await audit(req, 'ATUALIZAR UTILIZADOR', `Dados/acesso atualizados para ${saved.name} (${saved.email}).`);
+    res.json(safeUser(saved));
+  }));
+
+  router.delete('/api/users/:id', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    if (req.params.id === req.currentUser!.id) return res.status(400).json({ error: 'Não pode eliminar a sua própria conta.' });
+    const target = await findUserById(req.currentUser!.storeId, req.params.id);
+    if (!target) return res.status(404).json({ error: 'Utilizador não encontrado nesta loja.' });
+    await deleteTenantUser(req.currentUser!.storeId, target.id);
+    await audit(req, 'ELIMINAR UTILIZADOR', `Utilizador removido: ${target.name} (${target.email}).`);
+    res.json({ success: true });
+  }));
+
+  return router;
+}
+
+export { makeRouter as createTenantApiRouter };
