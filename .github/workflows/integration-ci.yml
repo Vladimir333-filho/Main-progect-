@@ -1,4 +1,5 @@
 name: Integration CI
+# CI covers the tenant API integration before production rollout.
 # Validates the integration branch before any production promotion.
 
 on:
