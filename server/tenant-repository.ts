@@ -1,0 +1,275 @@
+import crypto from 'crypto';
+import {
+  assertStoreId,
+  dbColumns,
+  fromDatabaseRow,
+  supabaseRequest,
+  supabaseRpc,
+  toDatabaseRow,
+} from './supabase.ts';
+
+export interface TenantUser {
+  id: string;
+  storeId: string;
+  name: string;
+  email: string;
+  password?: string;
+  recoveryPin?: string;
+  role: 'ADMINISTRADOR' | 'OPERADOR';
+  active: boolean;
+  emailVerified: boolean;
+  createdAt?: string;
+}
+
+export interface TenantSnapshot {
+  config: Record<string, any>;
+  products: Record<string, any>[];
+  categories: Record<string, any>[];
+  suppliers: Record<string, any>[];
+  movements: Record<string, any>[];
+  auditLogs: Record<string, any>[];
+  users: TenantUser[];
+}
+
+const maps = {
+  config: dbColumns.storeConfig,
+  user: dbColumns.appUser,
+  product: dbColumns.product,
+  movement: dbColumns.movement,
+  audit: dbColumns.auditLog,
+  challenge: dbColumns.authChallenge,
+};
+
+const identity = {};
+const filter = (value: string) => `eq.${value}`;
+
+export function normalizeUser(row: Record<string, any>): TenantUser {
+  const user = fromDatabaseRow<TenantUser & Record<string, unknown>>(row, maps.user);
+  return {
+    ...user,
+    storeId: String(user.storeId || row.store_id || ''),
+    email: String(user.email || '').toLowerCase(),
+    emailVerified: user.emailVerified !== false,
+    active: user.active !== false,
+  };
+}
+
+export async function findUserByEmail(email: string): Promise<TenantUser | null> {
+  const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
+    query: { select: '*', email: filter(email.trim().toLowerCase()), limit: '2' },
+  });
+  if (rows.length > 1) throw new Error('Foram encontrados utilizadores duplicados para este email.');
+  return rows[0] ? normalizeUser(rows[0]) : null;
+}
+
+export async function findUserById(storeId: string, userId: string): Promise<TenantUser | null> {
+  assertStoreId(storeId);
+  const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
+    query: { select: '*', store_id: filter(storeId), id: filter(userId), limit: '1' },
+  });
+  return rows[0] ? normalizeUser(rows[0]) : null;
+}
+
+export async function countUsers(): Promise<number> {
+  const rows = await supabaseRequest<{ id: string }[]>('app_users', {
+    query: { select: 'id', limit: '1' },
+  });
+  return rows.length;
+}
+
+export async function getStoreConfig(storeId: string): Promise<Record<string, any> | null> {
+  assertStoreId(storeId);
+  const rows = await supabaseRequest<Record<string, any>[]>('store_config', {
+    query: { select: '*', store_id: filter(storeId), limit: '1' },
+  });
+  return rows[0] ? fromDatabaseRow(rows[0], maps.config) : null;
+}
+
+export async function registerStoreAdmin(input: {
+  storeId: string;
+  storeName: string;
+  storeSlug: string;
+  userId: string;
+  userName: string;
+  email: string;
+  passwordHash: string;
+  recoveryPinHash: string;
+  emailVerified: boolean;
+  emailVerificationCodeHash?: string | null;
+  emailVerificationExpires?: number | null;
+}): Promise<void> {
+  await supabaseRpc('register_store_admin', {
+    p_store_id: input.storeId,
+    p_store_name: input.storeName,
+    p_store_slug: input.storeSlug,
+    p_user_id: input.userId,
+    p_user_name: input.userName,
+    p_email: input.email.trim().toLowerCase(),
+    p_password_hash: input.passwordHash,
+    p_recovery_pin_hash: input.recoveryPinHash,
+    p_email_verified: input.emailVerified,
+    p_email_verification_code_hash: input.emailVerificationCodeHash || null,
+    p_email_verification_expires: input.emailVerificationExpires ?? null,
+  });
+}
+
+export async function updateUser(
+  storeId: string,
+  userId: string,
+  updates: Record<string, unknown>
+): Promise<TenantUser> {
+  assertStoreId(storeId);
+  const body = toDatabaseRow(updates, maps.user);
+  const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
+    method: 'PATCH',
+    query: { store_id: filter(storeId), id: filter(userId), select: '*' },
+    body,
+    prefer: 'return=representation',
+  });
+  if (!rows[0]) throw new Error('Utilizador não encontrado nesta loja.');
+  return normalizeUser(rows[0]);
+}
+
+export async function createOperator(input: {
+  storeId: string;
+  userId: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  recoveryPinHash?: string | null;
+}): Promise<TenantUser> {
+  assertStoreId(input.storeId);
+  const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
+    method: 'POST',
+    query: { select: '*' },
+    body: {
+      id: input.userId,
+      store_id: input.storeId,
+      name: input.name.trim(),
+      email: input.email.trim().toLowerCase(),
+      password_hash: input.passwordHash,
+      recovery_pin_hash: input.recoveryPinHash || null,
+      role: 'OPERADOR',
+      active: true,
+      email_verified: true,
+      email_verification_attempts: 0,
+    },
+    prefer: 'return=representation',
+  });
+  if (!rows[0]) throw new Error('Não foi possível criar o operador.');
+  return normalizeUser(rows[0]);
+}
+
+export async function createAuthChallenge(input: {
+  id: string;
+  storeId: string;
+  userId: string;
+  purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RECOVERY';
+  codeHash: string;
+  expiresAt: string;
+}): Promise<void> {
+  assertStoreId(input.storeId);
+  // Consume any previous outstanding challenge of the same purpose first.
+  await supabaseRequest('auth_challenges', {
+    method: 'PATCH',
+    query: {
+      store_id: filter(input.storeId),
+      user_id: filter(input.userId),
+      purpose: filter(input.purpose),
+      consumed_at: 'is.null',
+    },
+    body: { consumed_at: new Date().toISOString() },
+    prefer: 'return=minimal',
+  });
+  await supabaseRequest('auth_challenges', {
+    method: 'POST',
+    body: {
+      id: input.id,
+      store_id: input.storeId,
+      user_id: input.userId,
+      purpose: input.purpose,
+      code_hash: input.codeHash,
+      expires_at: input.expiresAt,
+      attempts: 0,
+    },
+    prefer: 'return=minimal',
+  });
+}
+
+export async function getLatestAuthChallenge(
+  storeId: string,
+  userId: string,
+  purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RECOVERY'
+): Promise<Record<string, any> | null> {
+  assertStoreId(storeId);
+  const rows = await supabaseRequest<Record<string, any>[]>('auth_challenges', {
+    query: {
+      select: '*',
+      store_id: filter(storeId),
+      user_id: filter(userId),
+      purpose: filter(purpose),
+      consumed_at: 'is.null',
+      order: 'created_at.desc',
+      limit: '1',
+    },
+  });
+  return rows[0] || null;
+}
+
+export async function recordChallengeAttempt(
+  challenge: Record<string, any>,
+  valid: boolean
+): Promise<'NOT_FOUND' | 'CONSUMED' | 'EXPIRED' | 'LOCKED' | 'VERIFIED' | 'INVALID'> {
+  return supabaseRpc('record_auth_challenge_attempt', {
+    p_challenge_id: String(challenge.id),
+    p_store_id: String(challenge.store_id),
+    p_user_id: String(challenge.user_id),
+    p_purpose: String(challenge.purpose),
+    p_valid: valid,
+  });
+}
+
+export async function getTenantSnapshot(storeId: string): Promise<TenantSnapshot> {
+  assertStoreId(storeId);
+  const scoped = { select: '*', store_id: filter(storeId) };
+  const [configs, products, categories, suppliers, movements, auditLogs, users] = await Promise.all([
+    supabaseRequest<Record<string, any>[]>('store_config', { query: { ...scoped, limit: '1' } }),
+    supabaseRequest<Record<string, any>[]>('products', { query: scoped }),
+    supabaseRequest<Record<string, any>[]>('categories', { query: scoped }),
+    supabaseRequest<Record<string, any>[]>('suppliers', { query: scoped }),
+    supabaseRequest<Record<string, any>[]>('movements', { query: { ...scoped, order: 'date.desc' } }),
+    supabaseRequest<Record<string, any>[]>('audit_logs', { query: { ...scoped, order: 'timestamp.desc' } }),
+    supabaseRequest<Record<string, any>[]>('app_users', { query: scoped }),
+  ]);
+  if (!configs[0]) throw new Error('Configuração da loja não encontrada.');
+  return {
+    config: fromDatabaseRow(configs[0], maps.config),
+    products: products.map((row) => fromDatabaseRow(row, maps.product)),
+    categories: categories.map((row) => row),
+    suppliers: suppliers.map((row) => row),
+    movements: movements.map((row) => fromDatabaseRow(row, maps.movement)),
+    auditLogs: auditLogs.map((row) => fromDatabaseRow(row, maps.audit)),
+    users: users.map(normalizeUser),
+  };
+}
+
+export async function insertAuditLog(
+  storeId: string,
+  user: string,
+  action: string,
+  details: string
+): Promise<void> {
+  assertStoreId(storeId);
+  await supabaseRequest('audit_logs', {
+    method: 'POST',
+    body: {
+      id: `log-${crypto.randomUUID()}`,
+      store_id: storeId,
+      user_name: user,
+      action,
+      details,
+      timestamp: new Date().toISOString(),
+    },
+    prefer: 'return=minimal',
+  });
+}
