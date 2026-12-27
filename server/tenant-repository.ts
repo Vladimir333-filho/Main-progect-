@@ -121,7 +121,7 @@ export async function updateUser(
   const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
     method: 'PATCH',
     query: { store_id: filter(storeId), id: filter(userId), select: '*' },
-    body,
+    body: body as any,
     prefer: 'return=representation',
   });
   if (!rows[0]) throw new Error('Utilizador não encontrado nesta loja.');
@@ -297,7 +297,7 @@ export async function updateTenantRow(
   const rows = await supabaseRequest<Record<string, any>[]>(table, {
     method: 'PATCH',
     query: { store_id: filter(storeId), id: filter(id), select: '*' },
-    body: safeUpdates,
+    body: safeUpdates as any,
     prefer: 'return=representation',
   });
   if (!rows[0]) throw new Error('Registo não encontrado nesta loja.');
