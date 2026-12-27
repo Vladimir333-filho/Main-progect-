@@ -9,6 +9,3 @@ coverage/
 
 # Local inventory database and secrets
 data/store.json
-.env
-.env.*
-!.env.example
