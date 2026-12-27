@@ -88,6 +88,8 @@ export const dbColumns = {
     defaultProfitMargin: 'default_profit_margin',
   },
   appUser: {
+    storeId: 'store_id',
+    createdAt: 'created_at',
     password: 'password_hash',
     recoveryPin: 'recovery_pin_hash',
     emailVerified: 'email_verified',
@@ -116,6 +118,14 @@ export const dbColumns = {
   auditLog: {
     timestamp: 'timestamp',
     user: 'user_name',
+  },
+  authChallenge: {
+    storeId: 'store_id',
+    userId: 'user_id',
+    codeHash: 'code_hash',
+    expiresAt: 'expires_at',
+    consumedAt: 'consumed_at',
+    createdAt: 'created_at',
   },
 } as const;
 
