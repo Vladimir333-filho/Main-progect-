@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
 import { createServer as createViteServer } from 'vite';
 import { supabaseRequest } from './server/supabase.ts';
+import { createTenantApiRouter } from './server/tenant-api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -423,6 +424,9 @@ app.get('/api/health/storage', async (_req, res) => {
     });
   }
 });
+
+// Multi-tenant Supabase API. Mounted before legacy routes so all migrated endpoints use store-scoped persistence.
+app.use(createTenantApiRouter(sendTransactionalEmail, isEmailConfigured));
 
 // Public Bootstrap Info (no sensitive data)
 app.get('/api/auth/bootstrap', (_req, res) => {
@@ -1281,6 +1285,18 @@ app.post('/api/products/import', requireAuth, (req: AuthenticatedRequest, res) =
 
   writeDB(db);
   res.json({ success: true, count, products: db.products });
+});
+
+// Keep API failures in JSON and avoid leaking database details to clients.
+app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('API request failed:', error?.message || error);
+  if (res.headersSent) return;
+  const status = Number(error?.status);
+  res.status(status >= 400 && status < 500 ? status : 500).json({
+    error: status === 409
+      ? 'Este registo já existe ou entrou em conflito com outro dado.'
+      : 'Não foi possível concluir a operação. Verifique os dados e tente novamente.',
+  });
 });
 
 async function startServer() {
