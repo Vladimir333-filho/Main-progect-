@@ -383,7 +383,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   router.post('/api/auth/reset-password', asyncRoute(async (req, res) => {
     const { email, newPassword, resetToken } = req.body || {};
     if (!resetToken) return res.status(401).json({ error: 'Token de recuperação ausente ou expirado.' });
-    if (!newPassword || String(newPassword).length < 4) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 8 caracteres.' });
+    if (!newPassword || String(newPassword).length < 4) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 4 caracteres.' });
     const identity = verifyPasswordResetToken(String(resetToken));
     if (!identity) return res.status(401).json({ error: 'Sessão de recuperação inválida. Tente novamente.' });
     const user = await findUserById(identity.storeId, identity.id);
