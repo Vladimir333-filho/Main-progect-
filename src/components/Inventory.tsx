@@ -734,7 +734,7 @@ export const Inventory: React.FC<InventoryProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Preço de Custo ({storeConfig.currency})
+                    Preço de Custo por {formData.unit || 'unidade'} ({storeConfig.currency})
                   </label>
                   <input
                     type="number"
