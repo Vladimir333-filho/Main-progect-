@@ -451,7 +451,7 @@ export const Movements: React.FC<MovementsProps> = ({
                       </td>
                       <td className="py-3 px-4 text-center font-bold text-slate-900 whitespace-nowrap">
                         {mov.type === 'ENTRADA' ? '+' : '-'}
-                        {mov.quantity}
+                        {mov.transactionQuantity ?? mov.quantity} {mov.transactionUnit || ''}
                       </td>
                       <td className="py-3 px-4 text-right font-semibold text-slate-900 whitespace-nowrap">
                         {formatCurrency(mov.totalValue)}
