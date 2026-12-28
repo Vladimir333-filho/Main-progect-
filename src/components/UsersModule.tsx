@@ -337,7 +337,6 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Maria Operadora"
                   placeholder="Ex.: Maria António"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -352,7 +351,6 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
                 <input
                   type="email"
                   required
-                  placeholder="operador@loja.ao"
                   placeholder="Ex.: maria@loja.ao"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
