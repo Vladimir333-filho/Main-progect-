@@ -117,7 +117,6 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               </label>
               <input
                 type="text"
-                placeholder="+244 9XX XXX XXX"
                 placeholder="Ex.: +244 923 000 000"
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
@@ -131,7 +130,6 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               </label>
               <input
                 type="email"
-                placeholder="contacto@loja.ao"
                 placeholder="Ex.: contacto@minhaloja.ao"
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
