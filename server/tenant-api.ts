@@ -613,22 +613,43 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.post('/api/movements', authenticate, asyncRoute(async (req, res) => {
-    const { type, subType, productId, quantity, transactionQuantity, transactionUnit, unitPrice, observation } = req.body || {};
+    const { type, subType, productId, quantity, transactionQuantity, transactionUnit, observation } = req.body || {};
     const qty = Number(quantity);
     const transactionQty = Number(transactionQuantity ?? quantity);
     if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(transactionQty) || transactionQty <= 0) {
       return res.status(400).json({ error: 'Quantidade inválida. Deve ser superior a zero.' });
     }
     if (type !== 'ENTRADA' && type !== 'SAIDA') return res.status(400).json({ error: 'Tipo de movimentação inválido.' });
+
+    const storeId = req.currentUser!.storeId;
+    const products = await listTenantRows('products', storeId);
+    const product = products.find((item) => String(item.id) === String(productId || ''));
+    if (!product) return res.status(404).json({ error: 'Produto não encontrado nesta loja.' });
+
+    const baseUnit = String(product.unit || 'Un');
+    const requestedUnit = String(transactionUnit || baseUnit).trim();
+    const configuredUnits = type === 'ENTRADA' ? product.purchaseUnits : product.saleUnits;
+    const unitOptions = [{ name: baseUnit, factor: 1 }, ...(Array.isArray(configuredUnits) ? configuredUnits : [])];
+    const selectedUnit = unitOptions.find((item: any) => String(item.name).trim() === requestedUnit);
+    if (!selectedUnit || !Number.isFinite(Number(selectedUnit.factor)) || Number(selectedUnit.factor) <= 0) {
+      return res.status(400).json({ error: 'Formato de compra/venda não configurado para este produto.' });
+    }
+    const factor = Number(selectedUnit.factor);
+    const expectedStockQuantity = transactionQty * factor;
+    if (Math.abs(qty - expectedStockQuantity) > 0.000001) {
+      return res.status(400).json({ error: 'A conversão da embalagem não corresponde à quantidade de stock.' });
+    }
+    const basePrice = type === 'ENTRADA' ? Number(product.costPrice) : Number(product.sellingPrice);
+    const packageUnitPrice = Number((basePrice * factor).toFixed(2));
     const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
     const result = await applyStockMovement({
-      storeId: req.currentUser!.storeId,
+      storeId,
       productId: String(productId || ''),
       type,
       quantity: qty,
       transactionQuantity: transactionQty,
-      transactionUnit: String(transactionUnit || ''),
-      unitPrice: Number.isFinite(Number(unitPrice)) ? Number(unitPrice) : undefined,
+      transactionUnit: requestedUnit,
+      unitPrice: packageUnitPrice,
       subType: String(subType || ''),
       responsible,
       observation: String(observation || '').trim(),
