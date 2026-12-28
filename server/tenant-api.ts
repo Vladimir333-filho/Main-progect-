@@ -284,7 +284,11 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     if (!email || !code) return res.status(400).json({ error: 'Introduza o email e o código de confirmação.' });
     const user = await findUserByEmail(String(email));
     if (!user) return res.status(404).json({ error: 'Conta não encontrada.' });
-    if (user.emailVerified) return res.json({ token: createSessionToken(user), user: safeUser(user) });
+    // A public verification endpoint must never issue a session for an already verified address.
+    // Verified users must authenticate with their password through /api/auth/login.
+    if (user.emailVerified) {
+      return res.status(409).json({ error: 'Este email já está confirmado. Inicie sessão com a sua senha.' });
+    }
     const challenge = await getLatestAuthChallenge(user.storeId, user.id, 'EMAIL_VERIFICATION');
     if (!challenge) return res.status(400).json({ error: 'Código expirado ou não solicitado. Peça um novo código.' });
     const valid = verifySecret(String(code).trim(), String(challenge.code_hash));
