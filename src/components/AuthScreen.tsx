@@ -651,40 +651,44 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">Recuperar Senha</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Escolha receber um código por email ou validar pelo seu PIN de segurança
+                  {bootstrapInfo.emailConfigured
+                    ? 'Escolha receber um código por email ou validar pelo seu PIN de segurança.'
+                    : 'O envio de emails está temporariamente desativado. Utilize o PIN de recuperação que definiu no cadastro.'}
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg('');
-                    setRecoverMode('email');
-                  }}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    recoverMode === 'email'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  Por Email
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg('');
-                    setRecoverMode('pin');
-                  }}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    recoverMode === 'pin'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  Por PIN
-                </button>
-              </div>
+              {bootstrapInfo.emailConfigured ? (
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('');
+                      setRecoverMode('email');
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      recoverMode === 'email'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Por Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('');
+                      setRecoverMode('pin');
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      recoverMode === 'pin'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Por PIN
+                  </button>
+                </div>
+              ) : null}
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
