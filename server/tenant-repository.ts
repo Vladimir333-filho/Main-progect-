@@ -431,3 +431,34 @@ export async function insertAuditLog(
     prefer: 'return=minimal',
   });
 }
+
+
+export async function isAuthRateLimited(keyHash: string, scope: 'LOGIN' | 'RECOVERY'): Promise<boolean> {
+  return supabaseRpc<boolean>('is_auth_rate_limited', {
+    p_key_hash: keyHash,
+    p_scope: scope,
+  });
+}
+
+export async function consumeAuthRateLimit(
+  keyHash: string,
+  scope: 'LOGIN' | 'RECOVERY',
+  maxAttempts: number,
+  windowSeconds: number,
+  blockSeconds: number
+): Promise<boolean> {
+  return supabaseRpc<boolean>('consume_auth_rate_limit', {
+    p_key_hash: keyHash,
+    p_scope: scope,
+    p_max_attempts: maxAttempts,
+    p_window_seconds: windowSeconds,
+    p_block_seconds: blockSeconds,
+  });
+}
+
+export async function clearAuthRateLimit(keyHash: string, scope: 'LOGIN' | 'RECOVERY'): Promise<void> {
+  await supabaseRpc<void>('clear_auth_rate_limit', {
+    p_key_hash: keyHash,
+    p_scope: scope,
+  });
+}
