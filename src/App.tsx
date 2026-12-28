@@ -380,7 +380,7 @@ export default function App() {
           onNotify={notify}
         />
 
-        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto min-w-0">
+        <main className="desktop-workspace flex-1 p-3 sm:p-6 md:p-8 2xl:p-10 max-w-[1600px] w-full mx-auto min-w-0">
           {currentTab === 'dashboard' && (
             <Dashboard
               products={products}
