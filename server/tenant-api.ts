@@ -62,10 +62,23 @@ function safeUser(user: TenantUser) {
 
 function calculateProduct(input: Record<string, any>, defaultMargin: number) {
   const costPrice = Math.max(0, Number(input.costPrice) || 0);
-  const profitMargin = input.profitMargin !== undefined
-    ? Math.max(0, Number(input.profitMargin))
-    : defaultMargin;
-  const sellingPrice = costPrice * (1 + profitMargin / 100);
+  const pricingMode = input.pricingMode === 'MANUAL' ? 'MANUAL' : 'MARGIN';
+  const requestedMargin = input.profitMargin !== undefined ? Number(input.profitMargin) : defaultMargin;
+  const requestedPrice = Math.max(0, Number(input.sellingPrice) || 0);
+  const profitMargin = pricingMode === 'MANUAL'
+    ? (costPrice > 0 ? ((requestedPrice / costPrice) - 1) * 100 : 0)
+    : Math.max(0, requestedMargin);
+  const sellingPrice = pricingMode === 'MANUAL'
+    ? requestedPrice
+    : costPrice * (1 + profitMargin / 100);
+  const normalizeUnits = (value: unknown) => Array.isArray(value)
+    ? value.map((item: any) => ({
+        name: String(item?.name || '').trim(),
+        factor: Number(item?.factor),
+      })).filter((item: any) => item.name && Number.isFinite(item.factor) && item.factor > 0)
+    : [];
+  const purchaseUnits = normalizeUnits(input.purchaseUnits);
+  const saleUnits = normalizeUnits(input.saleUnits);
   const quantity = Math.max(0, Number(input.quantity) || 0);
   const minQuantity = Math.max(0, Number(input.minQuantity) || 0);
   return {
@@ -75,10 +88,13 @@ function calculateProduct(input: Record<string, any>, defaultMargin: number) {
     category: String(input.category || 'Geral').trim(),
     description: String(input.description || '').trim(),
     unit: String(input.unit || 'Un').trim(),
+    purchaseUnits,
+    saleUnits,
+    pricingMode,
     quantity,
     minQuantity,
     costPrice,
-    profitMargin,
+    profitMargin: Number(profitMargin.toFixed(4)),
     sellingPrice: Number(sellingPrice.toFixed(2)),
     totalCost: Number((quantity * costPrice).toFixed(2)),
     totalSale: Number((quantity * sellingPrice).toFixed(2)),
@@ -597,9 +613,12 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.post('/api/movements', authenticate, asyncRoute(async (req, res) => {
-    const { type, subType, productId, quantity, observation } = req.body || {};
+    const { type, subType, productId, quantity, transactionQuantity, transactionUnit, unitPrice, observation } = req.body || {};
     const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'Quantidade inválida. Deve ser um número inteiro superior a zero.' });
+    const transactionQty = Number(transactionQuantity ?? quantity);
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(transactionQty) || transactionQty <= 0) {
+      return res.status(400).json({ error: 'Quantidade inválida. Deve ser superior a zero.' });
+    }
     if (type !== 'ENTRADA' && type !== 'SAIDA') return res.status(400).json({ error: 'Tipo de movimentação inválido.' });
     const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
     const result = await applyStockMovement({
@@ -607,6 +626,9 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       productId: String(productId || ''),
       type,
       quantity: qty,
+      transactionQuantity: transactionQty,
+      transactionUnit: String(transactionUnit || ''),
+      unitPrice: Number.isFinite(Number(unitPrice)) ? Number(unitPrice) : undefined,
       subType: String(subType || ''),
       responsible,
       observation: String(observation || '').trim(),
