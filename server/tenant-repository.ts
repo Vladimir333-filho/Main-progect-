@@ -360,6 +360,9 @@ export async function applyStockMovement(input: {
   productId: string;
   type: 'ENTRADA' | 'SAIDA';
   quantity: number;
+  transactionQuantity?: number;
+  transactionUnit?: string;
+  unitPrice?: number;
   subType: string;
   responsible: string;
   observation: string;
@@ -375,6 +378,9 @@ export async function applyStockMovement(input: {
     p_product_id: input.productId,
     p_type: input.type,
     p_quantity: input.quantity,
+    p_transaction_quantity: input.transactionQuantity ?? input.quantity,
+    p_transaction_unit: input.transactionUnit || '',
+    p_unit_price: input.unitPrice ?? null,
     p_sub_type: input.subType,
     p_responsible: input.responsible,
     p_observation: input.observation,

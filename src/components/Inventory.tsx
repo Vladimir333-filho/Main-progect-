@@ -62,6 +62,10 @@ export const Inventory: React.FC<InventoryProps> = ({
     category: categories[0]?.name || 'Geral',
     description: '',
     unit: 'Un',
+    purchaseUnits: [] as { name: string; factor: number }[],
+    saleUnits: [] as { name: string; factor: number }[],
+    pricingMode: 'MARGIN' as 'MARGIN' | 'MANUAL',
+    sellingPrice: 0,
     quantity: 0,
     minQuantity: 5,
     costPrice: 0,
@@ -80,6 +84,10 @@ export const Inventory: React.FC<InventoryProps> = ({
       category: categories[0]?.name || 'Geral',
       description: '',
       unit: 'Un',
+      purchaseUnits: [],
+      saleUnits: [],
+      pricingMode: 'MARGIN',
+      sellingPrice: 0,
       quantity: 10,
       minQuantity: 5,
       costPrice: 100,
@@ -96,6 +104,10 @@ export const Inventory: React.FC<InventoryProps> = ({
       category: prod.category,
       description: prod.description || '',
       unit: prod.unit || 'Un',
+      purchaseUnits: prod.purchaseUnits || [],
+      saleUnits: prod.saleUnits || [],
+      pricingMode: prod.pricingMode || 'MARGIN',
+      sellingPrice: prod.sellingPrice || 0,
       quantity: prod.quantity,
       minQuantity: prod.minQuantity,
       costPrice: prod.costPrice,
@@ -104,15 +116,29 @@ export const Inventory: React.FC<InventoryProps> = ({
     setIsModalOpen(true);
   };
 
+  const calculatedSellingPrice = formData.pricingMode === 'MANUAL'
+    ? Number(formData.sellingPrice) || 0
+    : Number((formData.costPrice * (1 + formData.profitMargin / 100)).toFixed(2));
+  const calculatedMargin = formData.pricingMode === 'MANUAL'
+    ? (formData.costPrice > 0 ? ((calculatedSellingPrice / formData.costPrice) - 1) * 100 : 0)
+    : formData.profitMargin;
+  const estimatedUnitProfit = calculatedSellingPrice - formData.costPrice;
+  const updateUnitOption = (kind: 'purchaseUnits' | 'saleUnits', index: number, patch: Partial<{ name: string; factor: number }>) => {
+    const next = [...formData[kind]];
+    next[index] = { ...next[index], ...patch };
+    if (kind === 'purchaseUnits') setFormData({ ...formData, purchaseUnits: next });
+    else setFormData({ ...formData, saleUnits: next });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
       if (editingProduct) {
-        await onEditProduct(editingProduct.id, formData);
+        await onEditProduct(editingProduct.id, { ...formData, sellingPrice: calculatedSellingPrice, profitMargin: calculatedMargin });
         onNotify('success', `Produto ${formData.name} atualizado com sucesso.`);
       } else {
-        await onAddProduct(formData);
+        await onAddProduct({ ...formData, sellingPrice: calculatedSellingPrice, profitMargin: calculatedMargin });
         onNotify('success', `Produto ${formData.name} cadastrado com sucesso.`);
       }
       setIsModalOpen(false);
@@ -605,7 +631,7 @@ export const Inventory: React.FC<InventoryProps> = ({
       {/* Add / Edit Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden animate-fadeIn my-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden animate-fadeIn my-auto">
             <div className="bg-slate-900 px-5 sm:px-6 py-4 text-white flex items-center justify-between">
               <h3 className="font-bold text-base">
                 {editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}
@@ -684,6 +710,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <input
                     type="number"
                     min="0"
+                    step="any"
                     required
                     value={formData.quantity}
                     onChange={(e) => setFormData({ ...formData, quantity: Number(e.target.value) })}
@@ -698,6 +725,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <input
                     type="number"
                     min="0"
+                    step="any"
                     required
                     value={formData.minQuantity}
                     onChange={(e) => setFormData({ ...formData, minQuantity: Number(e.target.value) })}
@@ -707,7 +735,7 @@ export const Inventory: React.FC<InventoryProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Preço de Custo ({storeConfig.currency})
+                    Preço de Custo por {formData.unit || 'unidade'} ({storeConfig.currency})
                   </label>
                   <input
                     type="number"
@@ -721,18 +749,45 @@ export const Inventory: React.FC<InventoryProps> = ({
                 </div>
 
                 <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Como definir o preço?</label>
+                  <select value={formData.pricingMode} onChange={(e) => setFormData({ ...formData, pricingMode: e.target.value as 'MARGIN' | 'MANUAL' })} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium">
+                    <option value="MARGIN">Definir margem de lucro</option>
+                    <option value="MANUAL">Definir preço de venda</option>
+                  </select>
+                </div>
+                <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Margem de Lucro (%)
+                    {formData.pricingMode === 'MARGIN' ? 'Margem pretendida (%)' : 'Preço de venda pretendido (' + storeConfig.currency + ')'}
                   </label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="0.01"
                     min="0"
                     required
-                    value={formData.profitMargin}
-                    onChange={(e) => setFormData({ ...formData, profitMargin: Number(e.target.value) })}
+                    value={formData.pricingMode === 'MARGIN' ? formData.profitMargin : formData.sellingPrice}
+                    onChange={(e) => {
+                      const value = Number(e.target.value);
+                      if (formData.pricingMode === 'MARGIN') setFormData({ ...formData, profitMargin: value });
+                      else setFormData({ ...formData, sellingPrice: value });
+                    }}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Unidades e embalagens</h4>
+                  <p className="text-[11px] text-slate-500">A quantidade em stock é sempre controlada na unidade base. Define quantas unidades base existem em cada embalagem.</p>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-700">Unidades de compra</span><button type="button" onClick={() => setFormData({ ...formData, purchaseUnits: [...formData.purchaseUnits, { name: '', factor: 1 }] })} className="text-xs font-bold text-emerald-700">+ Adicionar embalagem</button></div>
+                  {formData.purchaseUnits.map((option, index) => <div key={'purchase-' + index} className="grid grid-cols-[1fr_100px_auto] gap-2"><input aria-label="Nome da embalagem de compra" placeholder="Ex.: Grade, saco, caixa" value={option.name} onChange={(e) => updateUnitOption('purchaseUnits', index, { name: e.target.value })} className="min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs"/><input aria-label="Quantidade por embalagem de compra" type="number" min="0.000001" step="any" value={option.factor} onChange={(e) => updateUnitOption('purchaseUnits', index, { factor: Number(e.target.value) })} className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-2 text-xs"/><button type="button" onClick={() => setFormData({ ...formData, purchaseUnits: formData.purchaseUnits.filter((_, i) => i !== index) })} className="px-2 text-rose-600" aria-label="Remover embalagem de compra">×</button></div>)}
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-700">Unidades de venda</span><button type="button" onClick={() => setFormData({ ...formData, saleUnits: [...formData.saleUnits, { name: '', factor: 1 }] })} className="text-xs font-bold text-emerald-700">+ Adicionar formato</button></div>
+                  {formData.saleUnits.map((option, index) => <div key={'sale-' + index} className="grid grid-cols-[1fr_100px_auto] gap-2"><input aria-label="Nome da unidade de venda" placeholder="Ex.: Grade, garrafa, prato" value={option.name} onChange={(e) => updateUnitOption('saleUnits', index, { name: e.target.value })} className="min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs"/><input aria-label="Unidades base por formato de venda" type="number" min="0.000001" step="any" value={option.factor} onChange={(e) => updateUnitOption('saleUnits', index, { factor: Number(e.target.value) })} className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-2 text-xs"/><button type="button" onClick={() => setFormData({ ...formData, saleUnits: formData.saleUnits.filter((_, i) => i !== index) })} className="px-2 text-rose-600" aria-label="Remover formato de venda">×</button></div>)}
+                  {formData.saleUnits.length > 0 && <p className="text-[11px] text-slate-500">Preço de cada formato é calculado pela quantidade base × preço de venda da unidade base.</p>}
                 </div>
               </div>
 
@@ -748,16 +803,11 @@ export const Inventory: React.FC<InventoryProps> = ({
                 />
               </div>
 
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-emerald-900">
-                <div>
-                  <p className="font-bold">Preço de Venda Calculado:</p>
-                  <p className="text-[11px] text-emerald-700">
-                    Custo + Margem de {formData.profitMargin}%
-                  </p>
-                </div>
-                <div className="text-base sm:text-lg font-black text-emerald-700 whitespace-nowrap">
-                  {formatCurrency(formData.costPrice * (1 + formData.profitMargin / 100))}
-                </div>
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2 text-xs text-emerald-900">
+                <div className="flex justify-between gap-3"><span className="font-semibold">Preço de venda por {formData.unit || 'unidade'}:</span><strong className="text-base text-emerald-700">{formatCurrency(calculatedSellingPrice)}</strong></div>
+                <div className="flex justify-between gap-3"><span>Lucro estimado por {formData.unit || 'unidade'}:</span><strong>{formatCurrency(estimatedUnitProfit)}</strong></div>
+                <div className="flex justify-between gap-3"><span>Margem real sobre o custo:</span><strong>{calculatedMargin.toFixed(2)}%</strong></div>
+                <div className="flex justify-between gap-3 border-t border-emerald-200 pt-2"><span>Lucro estimado no stock atual:</span><strong>{formatCurrency(estimatedUnitProfit * formData.quantity)}</strong></div>
               </div>
 
               <div className="pt-3 border-t border-slate-200 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
@@ -806,6 +856,14 @@ export const Inventory: React.FC<InventoryProps> = ({
                   {detailProduct.description}
                 </p>
               )}
+
+              {(detailProduct.purchaseUnits?.length || detailProduct.saleUnits?.length) ? (
+                <div className="rounded-xl border border-slate-200 p-3 text-xs space-y-2">
+                  <strong className="text-slate-800">Embalagens configuradas</strong>
+                  {detailProduct.purchaseUnits?.map((item, index) => <p key={'dp-' + index} className="text-slate-600">Compra: {item.name} = {item.factor} {detailProduct.unit}</p>)}
+                  {detailProduct.saleUnits?.map((item, index) => <p key={'ds-' + index} className="text-slate-600">Venda: {item.name} = {item.factor} {detailProduct.unit} · {formatCurrency(item.factor * detailProduct.sellingPrice)}</p>)}
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 bg-slate-50 rounded-xl">

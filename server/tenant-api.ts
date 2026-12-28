@@ -62,10 +62,23 @@ function safeUser(user: TenantUser) {
 
 function calculateProduct(input: Record<string, any>, defaultMargin: number) {
   const costPrice = Math.max(0, Number(input.costPrice) || 0);
-  const profitMargin = input.profitMargin !== undefined
-    ? Math.max(0, Number(input.profitMargin))
-    : defaultMargin;
-  const sellingPrice = costPrice * (1 + profitMargin / 100);
+  const pricingMode = input.pricingMode === 'MANUAL' ? 'MANUAL' : 'MARGIN';
+  const requestedMargin = input.profitMargin !== undefined ? Number(input.profitMargin) : defaultMargin;
+  const requestedPrice = Math.max(0, Number(input.sellingPrice) || 0);
+  const profitMargin = pricingMode === 'MANUAL'
+    ? (costPrice > 0 ? ((requestedPrice / costPrice) - 1) * 100 : 0)
+    : Math.max(0, requestedMargin);
+  const sellingPrice = pricingMode === 'MANUAL'
+    ? requestedPrice
+    : costPrice * (1 + profitMargin / 100);
+  const normalizeUnits = (value: unknown) => Array.isArray(value)
+    ? value.map((item: any) => ({
+        name: String(item?.name || '').trim(),
+        factor: Number(item?.factor),
+      })).filter((item: any) => item.name && Number.isFinite(item.factor) && item.factor > 0)
+    : [];
+  const purchaseUnits = normalizeUnits(input.purchaseUnits);
+  const saleUnits = normalizeUnits(input.saleUnits);
   const quantity = Math.max(0, Number(input.quantity) || 0);
   const minQuantity = Math.max(0, Number(input.minQuantity) || 0);
   return {
@@ -75,10 +88,13 @@ function calculateProduct(input: Record<string, any>, defaultMargin: number) {
     category: String(input.category || 'Geral').trim(),
     description: String(input.description || '').trim(),
     unit: String(input.unit || 'Un').trim(),
+    purchaseUnits,
+    saleUnits,
+    pricingMode,
     quantity,
     minQuantity,
     costPrice,
-    profitMargin,
+    profitMargin: Number(profitMargin.toFixed(4)),
     sellingPrice: Number(sellingPrice.toFixed(2)),
     totalCost: Number((quantity * costPrice).toFixed(2)),
     totalSale: Number((quantity * sellingPrice).toFixed(2)),
@@ -597,16 +613,43 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.post('/api/movements', authenticate, asyncRoute(async (req, res) => {
-    const { type, subType, productId, quantity, observation } = req.body || {};
+    const { type, subType, productId, quantity, transactionQuantity, transactionUnit, observation } = req.body || {};
     const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'Quantidade inválida. Deve ser um número inteiro superior a zero.' });
+    const transactionQty = Number(transactionQuantity ?? quantity);
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(transactionQty) || transactionQty <= 0) {
+      return res.status(400).json({ error: 'Quantidade inválida. Deve ser superior a zero.' });
+    }
     if (type !== 'ENTRADA' && type !== 'SAIDA') return res.status(400).json({ error: 'Tipo de movimentação inválido.' });
+
+    const storeId = req.currentUser!.storeId;
+    const products = await listTenantRows('products', storeId);
+    const product = products.find((item) => String(item.id) === String(productId || ''));
+    if (!product) return res.status(404).json({ error: 'Produto não encontrado nesta loja.' });
+
+    const baseUnit = String(product.unit || 'Un');
+    const requestedUnit = String(transactionUnit || baseUnit).trim();
+    const configuredUnits = type === 'ENTRADA' ? product.purchaseUnits : product.saleUnits;
+    const unitOptions = [{ name: baseUnit, factor: 1 }, ...(Array.isArray(configuredUnits) ? configuredUnits : [])];
+    const selectedUnit = unitOptions.find((item: any) => String(item.name).trim() === requestedUnit);
+    if (!selectedUnit || !Number.isFinite(Number(selectedUnit.factor)) || Number(selectedUnit.factor) <= 0) {
+      return res.status(400).json({ error: 'Formato de compra/venda não configurado para este produto.' });
+    }
+    const factor = Number(selectedUnit.factor);
+    const expectedStockQuantity = transactionQty * factor;
+    if (Math.abs(qty - expectedStockQuantity) > 0.000001) {
+      return res.status(400).json({ error: 'A conversão da embalagem não corresponde à quantidade de stock.' });
+    }
+    const basePrice = type === 'ENTRADA' ? Number(product.costPrice) : Number(product.sellingPrice);
+    const packageUnitPrice = Number((basePrice * factor).toFixed(2));
     const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
     const result = await applyStockMovement({
-      storeId: req.currentUser!.storeId,
+      storeId,
       productId: String(productId || ''),
       type,
       quantity: qty,
+      transactionQuantity: transactionQty,
+      transactionUnit: requestedUnit,
+      unitPrice: packageUnitPrice,
       subType: String(subType || ''),
       responsible,
       observation: String(observation || '').trim(),
