@@ -405,6 +405,8 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 }
 
 export const app = express();
+// Vercel terminates the public request before forwarding it to this Express app.
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
 
 // Supabase connectivity probe. Never returns keys, credentials or row contents.
