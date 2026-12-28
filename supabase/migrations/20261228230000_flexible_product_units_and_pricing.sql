@@ -20,9 +20,16 @@ alter table public.movements
   add column if not exists transaction_quantity numeric(18,6),
   add column if not exists transaction_unit text;
 
-update public.movements
-set transaction_quantity = quantity
-where transaction_quantity is null;
+update public.movements m
+set transaction_quantity = m.quantity,
+    transaction_unit = coalesce(p.unit, 'Un')
+from public.products p
+where p.id = m.product_id and p.store_id = m.store_id
+  and (m.transaction_quantity is null or m.transaction_unit is null);
+
+alter table public.movements
+  alter column transaction_quantity set not null,
+  alter column transaction_unit set not null;
 
 -- Replace the previous integer-only RPC with a decimal-safe version that records both
 -- the entered package quantity and the converted stock quantity.
