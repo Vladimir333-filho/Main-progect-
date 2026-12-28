@@ -99,6 +99,9 @@ export const dbColumns = {
   },
   product: {
     minQuantity: 'min_quantity',
+    purchaseUnits: 'purchase_units',
+    saleUnits: 'sale_units',
+    pricingMode: 'pricing_mode',
     costPrice: 'cost_price',
     profitMargin: 'profit_margin',
     sellingPrice: 'selling_price',
@@ -114,6 +117,8 @@ export const dbColumns = {
     unitPrice: 'unit_price',
     totalValue: 'total_value',
     reversesId: 'reverses_id',
+    transactionQuantity: 'transaction_quantity',
+    transactionUnit: 'transaction_unit',
   },
   auditLog: {
     timestamp: 'timestamp',
