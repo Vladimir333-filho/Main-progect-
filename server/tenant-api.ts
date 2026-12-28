@@ -160,7 +160,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       return res.status(401).json({ error: 'Credenciais inválidas. Verifique o usuário e a senha.' });
     }
     if (!user.active) return res.status(403).json({ error: 'Esta conta está desativada. Contacte o Administrador.' });
-    if (!user.emailVerified) {
+    if (emailConfigured() && !user.emailVerified) {
       return res.status(403).json({
         code: 'EMAIL_NOT_VERIFIED',
         email: user.email,
