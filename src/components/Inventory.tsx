@@ -709,6 +709,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <input
                     type="number"
                     min="0"
+                    step="any"
                     required
                     value={formData.quantity}
                     onChange={(e) => setFormData({ ...formData, quantity: Number(e.target.value) })}
@@ -723,6 +724,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <input
                     type="number"
                     min="0"
+                    step="any"
                     required
                     value={formData.minQuantity}
                     onChange={(e) => setFormData({ ...formData, minQuantity: Number(e.target.value) })}
@@ -849,6 +851,14 @@ export const Inventory: React.FC<InventoryProps> = ({
                   {detailProduct.description}
                 </p>
               )}
+
+              {(detailProduct.purchaseUnits?.length || detailProduct.saleUnits?.length) ? (
+                <div className="rounded-xl border border-slate-200 p-3 text-xs space-y-2">
+                  <strong className="text-slate-800">Embalagens configuradas</strong>
+                  {detailProduct.purchaseUnits?.map((item, index) => <p key={'dp-' + index} className="text-slate-600">Compra: {item.name} = {item.factor} {detailProduct.unit}</p>)}
+                  {detailProduct.saleUnits?.map((item, index) => <p key={'ds-' + index} className="text-slate-600">Venda: {item.name} = {item.factor} {detailProduct.unit} · {formatCurrency(item.factor * detailProduct.sellingPrice)}</p>)}
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 bg-slate-50 rounded-xl">
