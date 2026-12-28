@@ -1,5 +1,50 @@
 @import "tailwindcss";
 
+/* Base viewport safeguards for phones, tablets and desktop monitors. */
+html {
+  min-width: 320px;
+  min-height: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100vh;
+  width: 100%;
+}
+
+@supports (min-height: 100dvh) {
+  body,
+  #root {
+    min-height: 100dvh;
+  }
+}
+
+/*
+ * Desktop baseline: common 1366x768 and 1920x1080 displays.
+ * Keep the workspace fluid, use available width, and avoid forcing
+ * a fixed minimum screen width or horizontal page scrolling.
+ */
+@media screen and (min-width: 1024px) and (min-height: 700px) {
+  .desktop-workspace {
+    min-height: calc(100vh - 5rem);
+    min-width: 0;
+  }
+}
+
+@media screen and (min-width: 1536px) {
+  .desktop-workspace {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;
