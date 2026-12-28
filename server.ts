@@ -157,10 +157,12 @@ function isValidEmailAddress(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 }
 
+// Email delivery stays explicitly disabled until a verified sender domain is configured.
 function isEmailConfigured(): boolean {
-  return Boolean(
+  const hasProvider = Boolean(
     process.env.RESEND_API_KEY || (process.env.SMTP_USER && process.env.SMTP_PASS)
   );
+  return process.env.EMAIL_DELIVERY_ENABLED === 'true' && hasProvider;
 }
 
 async function sendTransactionalEmail(params: {
@@ -170,6 +172,9 @@ async function sendTransactionalEmail(params: {
   html: string;
 }): Promise<{ sent: boolean; provider: string; error?: string }> {
   const to = String(params.to || '').trim();
+  if (!isEmailConfigured()) {
+    return { sent: false, provider: 'disabled', error: 'Envio de email temporariamente desativado até configurar um domínio remetente verificado.' };
+  }
   if (!isValidEmailAddress(to)) {
     return { sent: false, provider: 'invalid-email', error: 'Endereço de email inválido.' };
   }
