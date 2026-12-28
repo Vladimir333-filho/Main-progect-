@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import {
   applyStockMovement,
   countUsers,
+  clearAuthRateLimit,
+  consumeAuthRateLimit,
   createAuthChallenge,
   createOperator,
   deleteTenantRow,
@@ -12,6 +14,7 @@ import {
   getLatestAuthChallenge,
   getTenantSnapshot,
   insertAuditLog,
+  isAuthRateLimited,
   insertTenantRow,
   listTenantRows,
   normalizeUser,
@@ -29,6 +32,7 @@ import {
   createSessionToken,
   createSlug,
   generateSixDigitCode,
+  getSessionSecret,
   hashSecret,
   resolveSessionUser,
   verifyPasswordResetToken,
@@ -88,6 +92,13 @@ function asyncRoute(
 ) {
   return (req: Request, res: Response, next: NextFunction) =>
     Promise.resolve(handler(req as TenantRequest, res, next)).catch(next);
+}
+
+function authRateLimitKey(req: Request, scope: 'LOGIN' | 'RECOVERY', identifier: string): string {
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+  return crypto.createHmac('sha256', getSessionSecret())
+    .update(`${scope}\0${identifier.trim().toLowerCase()}\0${ip}`)
+    .digest('hex');
 }
 
 async function findUserIdentifier(identifier: string): Promise<TenantUser | null> {
@@ -155,10 +166,18 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   router.post('/api/auth/login', asyncRoute(async (req, res) => {
     const { email, password } = req.body || {};
     if (!email || !password) return res.status(400).json({ error: 'Preencha o usuário/email e a senha.' });
+    const rateKey = authRateLimitKey(req, 'LOGIN', String(email));
+    if (await isAuthRateLimited(rateKey, 'LOGIN')) {
+      return res.status(429).json({ error: 'Demasiadas tentativas de acesso. Aguarde 15 minutos e tente novamente.' });
+    }
     const user = await findUserIdentifier(String(email));
     if (!user || !verifySecret(String(password), user.password)) {
-      return res.status(401).json({ error: 'Credenciais inválidas. Verifique o usuário e a senha.' });
+      const allowed = await consumeAuthRateLimit(rateKey, 'LOGIN', 8, 900, 900);
+      return res.status(allowed ? 401 : 429).json({
+        error: allowed ? 'Credenciais inválidas. Verifique o usuário e a senha.' : 'Demasiadas tentativas de acesso. Aguarde 15 minutos e tente novamente.',
+      });
     }
+    await clearAuthRateLimit(rateKey, 'LOGIN');
     if (!user.active) return res.status(403).json({ error: 'Esta conta está desativada. Contacte o Administrador.' });
     if (emailConfigured() && !user.emailVerified) {
       return res.status(403).json({
@@ -340,10 +359,16 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   router.post('/api/auth/recover', asyncRoute(async (req, res) => {
     const { email, recoveryPin, mode } = req.body || {};
     if (!email) return res.status(400).json({ error: 'Introduza o usuário ou email da conta.' });
+    const rateKey = authRateLimitKey(req, 'RECOVERY', String(email));
+    if (await isAuthRateLimited(rateKey, 'RECOVERY')) {
+      return res.status(429).json({ error: 'Demasiadas tentativas de recuperação. Aguarde 30 minutos e tente novamente.' });
+    }
     const user = await findUserIdentifier(String(email));
     if (!user) return res.status(404).json({ error: 'Conta não encontrada no sistema.' });
     const useEmail = mode === 'email' || (!recoveryPin && mode !== 'pin');
     if (useEmail) {
+      const allowed = await consumeAuthRateLimit(rateKey, 'RECOVERY', 6, 900, 1800);
+      if (!allowed) return res.status(429).json({ error: 'Demasiadas tentativas de recuperação. Aguarde 30 minutos e tente novamente.' });
       if (!emailConfigured()) return res.status(400).json({ emailNotConfigured: true, error: 'Serviço de email não configurado. Utilize o PIN de recuperação.' });
       const code = generateSixDigitCode();
       await createAuthChallenge({
@@ -362,8 +387,12 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       return res.json({ success: true, method: 'email', emailSent: true, email: user.email, message: `Enviámos um código para ${user.email}.` });
     }
     if (!user.recoveryPin || !verifySecret(String(recoveryPin || '').trim(), user.recoveryPin)) {
-      return res.status(401).json({ error: 'PIN de recuperação incorreto.' });
+      const allowed = await consumeAuthRateLimit(rateKey, 'RECOVERY', 5, 900, 1800);
+      return res.status(allowed ? 401 : 429).json({
+        error: allowed ? 'PIN de recuperação incorreto.' : 'Demasiadas tentativas de recuperação. Aguarde 30 minutos e tente novamente.',
+      });
     }
+    await clearAuthRateLimit(rateKey, 'RECOVERY');
     const resetToken = await issueResetToken(user);
     res.json({ success: true, method: 'pin', resetToken, email: user.email, message: 'Identidade verificada. Defina a nova senha.' });
   }));
