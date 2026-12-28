@@ -346,12 +346,12 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Email / Utilizador
+                  Email de acesso
                 </label>
                 <input
-                  type="text"
+                  type="email"
                   required
-                  placeholder="operador@loja.ao ou nome de usuário"
+                  placeholder="operador@loja.ao"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"

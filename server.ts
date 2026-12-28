@@ -4,7 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
-import { createServer as createViteServer } from 'vite';
+import { supabaseRequest } from './server/supabase.ts';
+import { createTenantApiRouter } from './server/tenant-api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -100,7 +101,6 @@ interface AppUserRecord {
 }
 
 interface DBData {
-  secret?: string;
   config: StoreConfig;
   products: Product[];
   categories: Category[];
@@ -115,7 +115,6 @@ interface AuthenticatedRequest extends Request {
 }
 
 const initialData: DBData = {
-  secret: crypto.randomBytes(32).toString('hex'),
   config: {
     name: 'Loja Online',
     location: 'Luanda, Angola',
@@ -158,10 +157,12 @@ function isValidEmailAddress(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 }
 
+// Email delivery stays explicitly disabled until a verified sender domain is configured.
 function isEmailConfigured(): boolean {
-  return Boolean(
+  const hasProvider = Boolean(
     process.env.RESEND_API_KEY || (process.env.SMTP_USER && process.env.SMTP_PASS)
   );
+  return process.env.EMAIL_DELIVERY_ENABLED === 'true' && hasProvider;
 }
 
 async function sendTransactionalEmail(params: {
@@ -171,6 +172,9 @@ async function sendTransactionalEmail(params: {
   html: string;
 }): Promise<{ sent: boolean; provider: string; error?: string }> {
   const to = String(params.to || '').trim();
+  if (!isEmailConfigured()) {
+    return { sent: false, provider: 'disabled', error: 'Envio de email temporariamente desativado até configurar um domínio remetente verificado.' };
+  }
   if (!isValidEmailAddress(to)) {
     return { sent: false, provider: 'invalid-email', error: 'Endereço de email inválido.' };
   }
@@ -272,20 +276,20 @@ function readDB(): DBData {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     }
     if (!fs.existsSync(DATA_FILE)) {
-      const seed = { ...initialData, secret: crypto.randomBytes(32).toString('hex') };
+      const seed = { ...initialData };
       fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2), 'utf-8');
       return seed;
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed: DBData = JSON.parse(raw);
-    if (!parsed.secret) {
-      parsed.secret = crypto.randomBytes(32).toString('hex');
+    if ('secret' in parsed) {
+      delete parsed.secret;
       writeDB(parsed);
     }
     return parsed;
   } catch (err) {
     console.error('Error reading DB:', err);
-    return { ...initialData, secret: crypto.randomBytes(32).toString('hex') };
+    return { ...initialData };
   }
 }
 
@@ -298,6 +302,19 @@ function writeDB(data: DBData) {
   } catch (err) {
     console.error('Error writing DB:', err);
   }
+}
+
+
+let developmentSessionSecret: string | undefined;
+
+function getSessionSecret(): string {
+  const configured = process.env.SESSION_SECRET;
+  if (configured && Buffer.byteLength(configured, 'utf8') >= 32) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET é obrigatório em produção e deve ter pelo menos 32 bytes.');
+  }
+  if (!developmentSessionSecret) developmentSessionSecret = crypto.randomBytes(48).toString('hex');
+  return developmentSessionSecret;
 }
 
 function createSessionToken(user: AppUserRecord, secret: string): string {
@@ -368,7 +385,7 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
     return res.status(401).json({ error: 'Sessão expirada ou não autenticada.' });
   }
   const db = readDB();
-  const decoded = verifySessionToken(token, db.secret || '');
+  const decoded = verifySessionToken(token, getSessionSecret());
   if (!decoded) {
     return res.status(401).json({ error: 'Sessão inválida ou expirada. Inicie sessão novamente.' });
   }
@@ -388,7 +405,34 @@ function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFuncti
 }
 
 export const app = express();
+// Vercel terminates the public request before forwarding it to this Express app.
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '10mb' }));
+
+// Supabase connectivity probe. Never returns keys, credentials or row contents.
+app.get('/api/health/storage', async (_req, res) => {
+  try {
+    await supabaseRequest<Array<{ id: string }>>('stores', {
+      query: { select: 'id', limit: '1' },
+    });
+    return res.json({ configured: true, connected: true, provider: 'supabase' });
+  } catch (error: any) {
+    const missingConfig =
+      !process.env.SUPABASE_URL ||
+      !(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
+    return res.status(503).json({
+      configured: !missingConfig,
+      connected: false,
+      provider: 'supabase',
+      error: missingConfig
+        ? 'Configure SUPABASE_URL e SUPABASE_SECRET_KEY no ambiente do servidor.'
+        : 'Não foi possível estabelecer ligação ao armazenamento.',
+    });
+  }
+});
+
+// Multi-tenant Supabase API. Mounted before legacy routes so all migrated endpoints use store-scoped persistence.
+app.use(createTenantApiRouter(sendTransactionalEmail, isEmailConfigured));
 
 // Public Bootstrap Info (no sensitive data)
 app.get('/api/auth/bootstrap', (_req, res) => {
@@ -443,7 +487,7 @@ app.post('/api/auth/login', (req, res) => {
     writeDB(db);
   }
 
-  const token = createSessionToken(user, db.secret!);
+  const token = createSessionToken(user, getSessionSecret());
   res.json({ token, user: sanitizeUser(user) });
 });
 
@@ -464,7 +508,7 @@ app.post('/api/auth/verify-email', (req, res) => {
 
   const user = db.users[userIdx];
   if (user.emailVerified !== false) {
-    const token = createSessionToken(user, db.secret!);
+    const token = createSessionToken(user, getSessionSecret());
     return res.json({ token, user: sanitizeUser(user) });
   }
 
@@ -496,7 +540,7 @@ app.post('/api/auth/verify-email', (req, res) => {
   });
   writeDB(db);
 
-  const token = createSessionToken(db.users[userIdx], db.secret!);
+  const token = createSessionToken(db.users[userIdx], getSessionSecret());
   res.json({ token, user: sanitizeUser(db.users[userIdx]) });
 });
 
@@ -1100,7 +1144,7 @@ app.post('/api/users', async (req, res) => {
       });
     }
 
-    const token = createSessionToken(adminUser, db.secret!);
+    const token = createSessionToken(adminUser, getSessionSecret());
     return res.json({
       token,
       user: sanitizeUser(adminUser),
@@ -1116,7 +1160,7 @@ app.post('/api/users', async (req, res) => {
   // Case 2: System already has an Admin -> require authenticated Admin and strictly create OPERADOR
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const decoded = token ? verifySessionToken(token, db.secret!) : null;
+  const decoded = token ? verifySessionToken(token, getSessionSecret()) : null;
   const requester = decoded ? db.users.find((u) => u.id === decoded.id) : null;
 
   if (!requester || !requester.active || requester.role !== 'ADMINISTRADOR') {
@@ -1249,8 +1293,21 @@ app.post('/api/products/import', requireAuth, (req: AuthenticatedRequest, res) =
   res.json({ success: true, count, products: db.products });
 });
 
+// Keep API failures in JSON and avoid leaking database details to clients.
+app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('API request failed:', error?.message || error);
+  if (res.headersSent) return;
+  const status = Number(error?.status);
+  res.status(status >= 400 && status < 500 ? status : 500).json({
+    error: status === 409
+      ? 'Este registo já existe ou entrou em conflito com outro dado.'
+      : 'Não foi possível concluir a operação. Verifique os dados e tente novamente.',
+  });
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

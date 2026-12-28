@@ -7,7 +7,6 @@ import {
   User,
   KeyRound,
   ArrowLeft,
-  ShieldAlert,
   Mail,
   RefreshCw,
 } from 'lucide-react';
@@ -37,6 +36,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
 
   // Register ADM state
+  const [storeName, setStoreName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -108,16 +108,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!password || password.length < 4) {
-      setErrorMsg('A senha deve ter pelo menos 4 caracteres.');
+    if (!password || password.length < 8) {
+      setErrorMsg('A senha deve ter pelo menos 8 caracteres.');
       return;
     }
     if (password !== confirmPassword) {
       setErrorMsg('As senhas não coincidem. Por favor, verifique.');
       return;
     }
-    if (!recoveryPin || recoveryPin.trim().length < 4) {
-      setErrorMsg('Defina um PIN de recuperação com pelo menos 4 caracteres/dígitos.');
+    if (!recoveryPin || recoveryPin.trim().length < 8) {
+      setErrorMsg('Defina um PIN de recuperação com pelo menos 8 caracteres/dígitos.');
       return;
     }
 
@@ -127,6 +127,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          storeName,
           name,
           email,
           password,
@@ -234,6 +235,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
 
       setResetToken(data.resetToken);
+      setRecoverEmail(data.email || recoverEmail);
       setSuccessMsg('Identidade confirmada! Defina a sua nova senha.');
       setTimeout(() => {
         setSuccessMsg('');
@@ -295,8 +297,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (newPassword.length < 4) {
-      setErrorMsg('A nova senha deve ter pelo menos 4 caracteres.');
+    if (newPassword.length < 8) {
+      setErrorMsg('A nova senha deve ter pelo menos 8 caracteres.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -467,35 +469,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           )}
 
           {/* VIEW: REGISTER */}
-          {view === 'register' &&
-            (bootstrapInfo.hasUsers ? (
-              <div className="space-y-5 text-center">
-                <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto">
-                  <ShieldAlert className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <h2 className="text-lg font-bold text-slate-900">Cadastro Restrito</h2>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    A conta de <strong>Administrador</strong> já se encontra registada neste
-                    sistema. Apenas o Administrador autenticado pode criar novas contas de{' '}
-                    <strong>Operador de Loja</strong> no painel de Utilizadores.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => switchView('login')}
-                  className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" /> Voltar para Iniciar Sessão
-                </button>
-              </div>
-            ) : (
+          {view === 'register' && (
               <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                 <div className="text-center mb-4">
                   <h2 className="text-lg font-bold text-slate-900">Criar Conta de Administrador</h2>
                   <p className="text-xs text-slate-500 mt-1">
                     Registe as credenciais principais da loja
                   </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Nome da Loja / Empresa
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    placeholder="Ex: Loja Online"
+                    value={storeName}
+                    onChange={(e) => setStoreName(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">Esta loja terá os seus próprios produtos, fornecedores, movimentos e utilizadores.</p>
                 </div>
 
                 <div>
@@ -517,7 +514,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     Email ou Usuário
                   </label>
                   <input
-                    type="text"
+                    type="email"
                     required
                     placeholder="admin@loja.ao"
                     value={email}
@@ -534,7 +531,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <input
                       type="password"
                       required
-                      placeholder="Mín. 4 caracteres"
+                      placeholder="Mín. 8 caracteres"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -562,7 +559,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="Ex: 1990 ou código secreto (mín. 4 caracteres)"
+                    placeholder="Ex: 1990 ou código secreto (mín. 8 caracteres)"
                     value={recoveryPin}
                     onChange={(e) => setRecoveryPin(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -586,7 +583,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </button>
                 </div>
               </form>
-            ))}
+          )}
 
           {/* VIEW: VERIFY REGISTRATION EMAIL */}
           {view === 'verify-email' && (
@@ -654,40 +651,44 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">Recuperar Senha</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Escolha receber um código por email ou validar pelo seu PIN de segurança
+                  {bootstrapInfo.emailConfigured
+                    ? 'Escolha receber um código por email ou validar pelo seu PIN de segurança.'
+                    : 'O envio de emails está temporariamente desativado. Utilize o PIN de recuperação que definiu no cadastro.'}
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg('');
-                    setRecoverMode('email');
-                  }}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    recoverMode === 'email'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  Por Email
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg('');
-                    setRecoverMode('pin');
-                  }}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    recoverMode === 'pin'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  Por PIN
-                </button>
-              </div>
+              {bootstrapInfo.emailConfigured ? (
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('');
+                      setRecoverMode('email');
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      recoverMode === 'email'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Por Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('');
+                      setRecoverMode('pin');
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      recoverMode === 'pin'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-700'
+                    }`}
+                  >
+                    Por PIN
+                  </button>
+                </div>
+              ) : null}
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -816,7 +817,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <input
                   type="password"
                   required
-                  placeholder="Mínimo 4 caracteres"
+                  placeholder="Mínimo 8 caracteres"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"

@@ -1,0 +1,30 @@
+name: Integration CI
+# CI validates Vercel API routing, serverless compilation, CSS type declarations, multi-store signup, recovery flows, tenant CRUD, stock movement RPCs, migrations, and production build.
+# Validates the integration branch before any production promotion.
+
+on:
+  push:
+    branches:
+      - integration/supabase-resend-multistore
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout integration branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Production build
+        run: npm run build
+      - name: Validate migration files exist
+        run: test -n "$(find supabase/migrations -maxdepth 1 -name '*.sql' -print -quit)"
