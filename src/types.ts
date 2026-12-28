@@ -11,6 +11,11 @@ export interface StoreConfig {
   currency: string;
 }
 
+export interface ProductUnitOption {
+  name: string;
+  factor: number;
+}
+
 export interface Product {
   id: string;
   code: string;
@@ -18,6 +23,9 @@ export interface Product {
   category: string;
   description: string;
   unit: string;
+  purchaseUnits?: ProductUnitOption[];
+  saleUnits?: ProductUnitOption[];
+  pricingMode?: 'MARGIN' | 'MANUAL';
   quantity: number;
   minQuantity: number;
   costPrice: number;
@@ -54,6 +62,8 @@ export interface Movement {
   productName: string;
   category: string;
   quantity: number;
+  transactionQuantity?: number;
+  transactionUnit?: string;
   unitPrice: number;
   totalValue: number;
   responsible: string;
