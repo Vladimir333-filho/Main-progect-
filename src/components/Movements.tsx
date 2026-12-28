@@ -377,7 +377,7 @@ export const Movements: React.FC<MovementsProps> = ({
                       }`}
                     >
                       {mov.type === 'ENTRADA' ? '+' : '-'}
-                      {mov.transactionQuantity ?? mov.quantity}
+                      {mov.transactionQuantity ?? mov.quantity} {mov.transactionUnit || ''}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs pt-1">
