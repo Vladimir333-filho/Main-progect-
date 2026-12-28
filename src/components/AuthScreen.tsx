@@ -474,7 +474,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <div className="text-center mb-4">
                   <h2 className="text-lg font-bold text-slate-900">Criar Conta de Administrador</h2>
                   <p className="text-xs text-slate-500 mt-1">
-                    Registe as credenciais principais da loja
+                    Crie o acesso principal e identifique a empresa. Cada loja deve ter a sua própria conta.
                   </p>
                 </div>
 
@@ -487,7 +487,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     required
                     minLength={2}
                     maxLength={120}
-                    placeholder="Ex: Loja Online"
+                    placeholder="Ex.: Mini Mercado Central"
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -502,7 +502,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="Ex: Carlos Silva"
+                    placeholder="Ex.: Carlos Manuel Silva"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -526,7 +526,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                      Senha
+                      Senha de acesso
                     </label>
                     <input
                       type="password"
@@ -559,12 +559,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="Ex: 1990 ou código secreto (mín. 8 caracteres)"
+                    placeholder="Crie um código secreto com pelo menos 8 caracteres"
                     value={recoveryPin}
                     onChange={(e) => setRecoveryPin(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
+                <p className="text-[11px] text-slate-500">O PIN é usado para confirmar a sua identidade na recuperação da senha. Não use uma data pública e não partilhe este código.</p>
 
                 <div className="pt-2 flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
                   <button
