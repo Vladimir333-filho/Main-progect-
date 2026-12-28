@@ -126,7 +126,8 @@ export const Inventory: React.FC<InventoryProps> = ({
   const updateUnitOption = (kind: 'purchaseUnits' | 'saleUnits', index: number, patch: Partial<{ name: string; factor: number }>) => {
     const next = [...formData[kind]];
     next[index] = { ...next[index], ...patch };
-    setFormData({ ...formData, [kind]: next });
+    if (kind === 'purchaseUnits') setFormData({ ...formData, purchaseUnits: next });
+    else setFormData({ ...formData, saleUnits: next });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -764,7 +765,11 @@ export const Inventory: React.FC<InventoryProps> = ({
                     min="0"
                     required
                     value={formData.pricingMode === 'MARGIN' ? formData.profitMargin : formData.sellingPrice}
-                    onChange={(e) => setFormData({ ...formData, [formData.pricingMode === 'MARGIN' ? 'profitMargin' : 'sellingPrice']: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const value = Number(e.target.value);
+                      if (formData.pricingMode === 'MARGIN') setFormData({ ...formData, profitMargin: value });
+                      else setFormData({ ...formData, sellingPrice: value });
+                    }}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                   />
                 </div>
