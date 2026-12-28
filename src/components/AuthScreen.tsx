@@ -108,16 +108,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!password || password.length < 4) {
-      setErrorMsg('A senha deve ter pelo menos 4 caracteres.');
+    if (!password || password.length < 8) {
+      setErrorMsg('A senha deve ter pelo menos 8 caracteres.');
       return;
     }
     if (password !== confirmPassword) {
       setErrorMsg('As senhas não coincidem. Por favor, verifique.');
       return;
     }
-    if (!recoveryPin || recoveryPin.trim().length < 4) {
-      setErrorMsg('Defina um PIN de recuperação com pelo menos 4 caracteres/dígitos.');
+    if (!recoveryPin || recoveryPin.trim().length < 8) {
+      setErrorMsg('Defina um PIN de recuperação com pelo menos 8 caracteres/dígitos.');
       return;
     }
 
@@ -297,8 +297,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (newPassword.length < 4) {
-      setErrorMsg('A nova senha deve ter pelo menos 4 caracteres.');
+    if (newPassword.length < 8) {
+      setErrorMsg('A nova senha deve ter pelo menos 8 caracteres.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -531,7 +531,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <input
                       type="password"
                       required
-                      placeholder="Mín. 4 caracteres"
+                      placeholder="Mín. 8 caracteres"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -559,7 +559,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="Ex: 1990 ou código secreto (mín. 4 caracteres)"
+                    placeholder="Ex: 1990 ou código secreto (mín. 8 caracteres)"
                     value={recoveryPin}
                     onChange={(e) => setRecoveryPin(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -817,7 +817,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <input
                   type="password"
                   required
-                  placeholder="Mínimo 4 caracteres"
+                  placeholder="Mínimo 8 caracteres"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
