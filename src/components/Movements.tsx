@@ -193,7 +193,7 @@ export const Movements: React.FC<MovementsProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4"><div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900">Escolha <strong>Entrada</strong> quando a mercadoria chega à loja. Escolha <strong>Saída</strong> quando vende, devolve ou retira produtos do estoque.</div>
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Tipo de Movimentação
@@ -232,7 +232,7 @@ export const Movements: React.FC<MovementsProps> = ({
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Subtipo da Operação
+                Motivo da operação
               </label>
               <select
                 value={subType}
@@ -249,7 +249,7 @@ export const Movements: React.FC<MovementsProps> = ({
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Produto
+                Produto a movimentar
               </label>
               <select
                 value={productId}
@@ -281,7 +281,7 @@ export const Movements: React.FC<MovementsProps> = ({
 
             {selectedProduct && availableUnits.length > 1 && (
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Formato de {type === 'ENTRADA' ? 'compra' : 'venda'}</label>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Em que formato {type === 'ENTRADA' ? 'recebeu' : 'retirou/vendeu'} o produto?</label><p className="text-[11px] text-slate-500 mb-1">Escolha a embalagem configurada no cadastro do produto.</p>
                 <select value={selectedUnit?.name || ''} onChange={(e) => setTransactionUnit(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium">
                   {availableUnits.map((item, index) => <option key={item.name + index} value={item.name}>{item.name} — {item.factor} {selectedProduct.unit}</option>)}
                 </select>
@@ -297,11 +297,11 @@ export const Movements: React.FC<MovementsProps> = ({
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Cliente / Observação / Fatura
+                Referência ou observação (opcional)
               </label>
               <textarea
                 rows={2}
-                placeholder="Ex: Cliente João Manuel - Fatura #001"
+                placeholder="Ex.: Cliente João Manuel; fatura FT-001; motivo da perda."
                 value={observation}
                 onChange={(e) => setObservation(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"

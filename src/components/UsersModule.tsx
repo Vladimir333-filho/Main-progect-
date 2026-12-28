@@ -323,7 +323,7 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4"><p className="text-xs text-slate-500">Crie um acesso individual para o funcionário. Não utilize a sua própria senha de Administrador.</p>
               {errorMsg && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 font-medium">
                   {errorMsg}
@@ -337,7 +337,7 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Maria Operadora"
+                  placeholder="Ex.: Maria António"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -351,7 +351,7 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
                 <input
                   type="email"
                   required
-                  placeholder="operador@loja.ao"
+                  placeholder="Ex.: maria@loja.ao"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -365,7 +365,7 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
                 <input
                   type="password"
                   required
-                  placeholder="Mínimo 4 caracteres"
+                  placeholder="Crie uma senha com pelo menos 4 caracteres"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -378,7 +378,7 @@ export const UsersModule: React.FC<UsersModuleProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="Ex: 4321 (para o operador recuperar a senha)"
+                  placeholder="Código secreto com pelo menos 4 caracteres (opcional)"
                   value={recoveryPin}
                   onChange={(e) => setRecoveryPin(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"

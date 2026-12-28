@@ -88,9 +88,9 @@ export const Inventory: React.FC<InventoryProps> = ({
       saleUnits: [],
       pricingMode: 'MARGIN',
       sellingPrice: 0,
-      quantity: 10,
+      quantity: 0,
       minQuantity: 5,
-      costPrice: 100,
+      costPrice: 0,
       profitMargin: storeConfig.defaultProfitMargin,
     });
     setIsModalOpen(true);
@@ -132,6 +132,8 @@ export const Inventory: React.FC<InventoryProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.name.trim()) { onNotify('error', 'Informe o nome do produto.'); return; }
+    if ([...formData.purchaseUnits, ...formData.saleUnits].some((u) => !u.name.trim() || !Number.isFinite(u.factor) || u.factor <= 0)) { onNotify('error', 'Em cada embalagem, informe o nome e o número de unidades base por embalagem (maior que zero).'); return; }
     setSaving(true);
     try {
       if (editingProduct) {
@@ -642,6 +644,8 @@ export const Inventory: React.FC<InventoryProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+              <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900"><strong>Antes de começar:</strong> os campos com * são necessários. Quantidade, custo e preço devem ser informados por unidade base.</div>
+              <div className="border-b border-slate-200 pb-2"><h4 className="text-sm font-bold text-slate-900">1. Identificação do produto</h4><p className="text-xs text-slate-500">Código, nome, categoria e unidade usada para contar o estoque.</p></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -650,6 +654,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <input
                     type="text"
                     required
+                    placeholder="Ex.: AGUA-500 (pode manter o código sugerido)"
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -663,6 +668,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                   <input
                     type="text"
                     required
+                    placeholder="Ex.: Água mineral 500 ml"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -692,11 +698,12 @@ export const Inventory: React.FC<InventoryProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Unidade de Medida
+                    Unidade base *
                   </label>
                   <input
                     type="text"
                     required
+                    placeholder="Ex.: garrafa, kg, litro, unidade"
                     value={formData.unit}
                     onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -775,10 +782,11 @@ export const Inventory: React.FC<InventoryProps> = ({
                 </div>
               </div>
 
+              <div className="border-b border-slate-200 pb-2"><h4 className="text-sm font-bold text-slate-900">2. Embalagens de compra e venda</h4><p className="text-xs text-slate-500">Opcional. Uma grade com 24 garrafas deve ter nome “grade” e fator 24. Não use o preço neste campo.</p></div>
               <div className="rounded-xl border border-slate-200 p-4 space-y-4">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">Unidades e embalagens</h4>
-                  <p className="text-[11px] text-slate-500">A quantidade em stock é sempre controlada na unidade base. Define quantas unidades base existem em cada embalagem.</p>
+                  <p className="text-[11px] text-slate-500">O estoque é contado na unidade base. Ex.: uma grade contém 24 garrafas; escreva “grade” e fator “24”. Se não usa pacotes, não adicione formatos.</p>
                 </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-700">Unidades de compra</span><button type="button" onClick={() => setFormData({ ...formData, purchaseUnits: [...formData.purchaseUnits, { name: '', factor: 1 }] })} className="text-xs font-bold text-emerald-700">+ Adicionar embalagem</button></div>
@@ -797,6 +805,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                 </label>
                 <textarea
                   rows={2}
+                  placeholder="Ex.: Marca, tamanho, cor ou outras características do produto."
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"

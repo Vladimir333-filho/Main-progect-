@@ -172,7 +172,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4"><p className="text-xs text-slate-500">Registe os dados da empresa que fornece mercadorias à sua loja. Telefone, email e endereço podem ser preenchidos depois.</p>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                   Nome da Empresa / Fornecedor
@@ -180,6 +180,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
                 <input
                   type="text"
                   required
+                  placeholder="Ex.: Distribuidora Kiala, Lda."
                   value={formData.company}
                   onChange={(e) => setFormData({ ...formData, company: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -193,6 +194,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
                 <input
                   type="text"
                   required
+                  placeholder="Ex.: João António"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -205,6 +207,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
                 </label>
                 <input
                   type="text"
+                  placeholder="Ex.: +244 923 000 000"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -217,6 +220,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
                 </label>
                 <input
                   type="email"
+                  placeholder="Ex.: vendas@fornecedor.ao"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -229,6 +233,7 @@ export const Suppliers: React.FC<SuppliersProps> = ({
                 </label>
                 <input
                   type="text"
+                  placeholder="Ex.: Zona Industrial de Viana, Luanda"
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"

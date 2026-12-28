@@ -54,6 +54,8 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
         )}
 
         <form onSubmit={handleSubmit} className="p-5 sm:p-8 space-y-6">
+          <div className="rounded-xl bg-sky-50 border border-sky-200 p-4 text-sm text-sky-900"><strong>Como preencher:</strong> os campos com * são obrigatórios. Os restantes podem ficar vazios e ser completados mais tarde.</div>
+          <div><h3 className="text-sm font-bold text-slate-900">Identificação da loja</h3><p className="text-xs text-slate-500 mt-1">Informações que identificam esta empresa dentro do sistema.</p></div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
@@ -62,6 +64,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               <input
                 type="text"
                 required
+                placeholder="Ex.: Mini Mercado Central"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -75,6 +78,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               <input
                 type="text"
                 required
+                placeholder="Ex.: Rua Direita de Viana, Luanda"
                 value={formData.location}
                 onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -88,6 +92,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               <input
                 type="text"
                 required
+                placeholder="Ex.: Maria António"
                 value={formData.manager}
                 onChange={(e) => setFormData({ ...formData, manager: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -96,11 +101,10 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Data de Conferência
+                Data da última conferência (opcional)
               </label>
               <input
                 type="date"
-                required
                 value={formData.conferenceDate}
                 onChange={(e) => setFormData({ ...formData, conferenceDate: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -113,7 +117,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               </label>
               <input
                 type="text"
-                placeholder="+244 9XX XXX XXX"
+                placeholder="Ex.: +244 923 000 000"
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -126,7 +130,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               </label>
               <input
                 type="email"
-                placeholder="contacto@loja.ao"
+                placeholder="Ex.: contacto@minhaloja.ao"
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -135,10 +139,11 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Fornecedor Principal
+                Fornecedor principal (opcional)
               </label>
               <input
                 type="text"
+                placeholder="Ex.: Distribuidora Kiala (opcional)"
                 value={formData.mainSupplier}
                 onChange={(e) => setFormData({ ...formData, mainSupplier: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -151,6 +156,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               </label>
               <input
                 type="text"
+                placeholder="Ex.: +244 923 111 222 (opcional)"
                 value={formData.supplierContact}
                 onChange={(e) => setFormData({ ...formData, supplierContact: e.target.value })}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -165,6 +171,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
                 type="number"
                 step="0.1"
                 min="0"
+                max="500"
                 required
                 value={formData.defaultProfitMargin}
                 onChange={(e) =>
@@ -173,7 +180,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
               />
               <p className="text-xs text-slate-500 mt-1">
-                Aplicada automaticamente ao calcular novos preços de venda.
+                Ex.: 30 significa acrescentar 30% ao custo de cada produto. Não é um valor em dinheiro.
               </p>
             </div>
 

@@ -163,7 +163,7 @@ export const Categories: React.FC<CategoriesProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} className="p-6 space-y-4"><p className="text-xs text-slate-500">Crie um grupo para organizar produtos semelhantes. Ex.: Bebidas, Mercearia ou Higiene.</p>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                   Nome da Categoria
@@ -171,6 +171,7 @@ export const Categories: React.FC<CategoriesProps> = ({
                 <input
                   type="text"
                   required
+                  placeholder="Ex.: Bebidas"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -183,6 +184,7 @@ export const Categories: React.FC<CategoriesProps> = ({
                 </label>
                 <textarea
                   rows={3}
+                  placeholder="Explique que produtos pertencem a esta categoria. Ex.: águas, sumos e refrigerantes."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
