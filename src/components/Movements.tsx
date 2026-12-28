@@ -8,7 +8,7 @@ import {
   AlertCircle,
   RotateCcw,
 } from 'lucide-react';
-import { Product, Movement, StoreConfig } from '../types';
+import { Product, Movement, StoreConfig, ProductUnitOption } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 
 interface MovementsProps {
@@ -20,6 +20,9 @@ interface MovementsProps {
     subType: string;
     productId: string;
     quantity: number;
+    transactionQuantity?: number;
+    transactionUnit?: string;
+    unitPrice?: number;
     observation: string;
   }) => Promise<void>;
   onReverseMovement: (id: string) => Promise<void>;
@@ -38,6 +41,7 @@ export const Movements: React.FC<MovementsProps> = ({
   const [subType, setSubType] = useState('Compra de mercadorias');
   const [productId, setProductId] = useState(products[0]?.id || '');
   const [quantity, setQuantity] = useState(1);
+  const [transactionUnit, setTransactionUnit] = useState('');
   const [observation, setObservation] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<'' | 'ENTRADA' | 'SAIDA'>('');
@@ -49,10 +53,19 @@ export const Movements: React.FC<MovementsProps> = ({
   useEffect(() => {
     if (products.length > 0 && !products.some((p) => p.id === productId)) {
       setProductId(products[0].id);
+      setTransactionUnit('');
     }
   }, [products, productId]);
 
   const selectedProduct = products.find((p) => p.id === productId);
+  const availableUnits: ProductUnitOption[] = selectedProduct
+    ? [{ name: selectedProduct.unit, factor: 1 }, ...((type === 'ENTRADA' ? selectedProduct.purchaseUnits : selectedProduct.saleUnits) || [])]
+    : [];
+  const selectedUnit = availableUnits.find((item) => item.name === transactionUnit) || availableUnits[0];
+  const stockQuantity = quantity * (selectedUnit?.factor || 1);
+  const transactionPrice = selectedProduct
+    ? (type === 'ENTRADA' ? selectedProduct.costPrice : selectedProduct.sellingPrice) * (selectedUnit?.factor || 1)
+    : 0;
 
   const entrySubTypes = [
     'Compra de mercadorias',
@@ -78,12 +91,12 @@ export const Movements: React.FC<MovementsProps> = ({
       return;
     }
 
-    if (quantity <= 0) {
+    if (!Number.isFinite(quantity) || quantity <= 0) {
       setErrorMsg('A quantidade deve ser superior a zero.');
       return;
     }
 
-    if (type === 'SAIDA' && selectedProduct && selectedProduct.quantity < quantity) {
+    if (type === 'SAIDA' && selectedProduct && selectedProduct.quantity < stockQuantity) {
       setErrorMsg(
         `Estoque insuficiente! Disponível atual: ${selectedProduct.quantity} ${selectedProduct.unit}.`
       );
@@ -96,12 +109,16 @@ export const Movements: React.FC<MovementsProps> = ({
         type,
         subType,
         productId,
-        quantity,
+        quantity: stockQuantity,
+        transactionQuantity: quantity,
+        transactionUnit: selectedUnit?.name || selectedProduct?.unit || '',
+        unitPrice: transactionPrice,
         observation,
       });
       setSuccessMsg(`Movimentação de ${type} registada com sucesso!`);
-      onNotify('success', `${type} de ${quantity} un. registada com sucesso.`);
+      onNotify('success', `${type} de ${quantity} ${selectedUnit?.name || selectedProduct?.unit || 'un.'} registada com sucesso.`);
       setQuantity(1);
+      setTransactionUnit('');
       setObservation('');
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
@@ -254,46 +271,28 @@ export const Movements: React.FC<MovementsProps> = ({
 
             {selectedProduct && (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Estoque Atual:</span>
-                  <strong className="text-slate-900">
-                    {selectedProduct.quantity} {selectedProduct.unit}
-                  </strong>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">
-                    Preço Unitário ({type === 'ENTRADA' ? 'Custo' : 'Venda'}):
-                  </span>
-                  <strong className="text-emerald-600">
-                    {formatCurrency(
-                      type === 'ENTRADA' ? selectedProduct.costPrice : selectedProduct.sellingPrice
-                    )}
-                  </strong>
-                </div>
-                <div className="flex justify-between gap-2 pt-1 border-t border-slate-200">
-                  <span className="text-slate-500">Total Estimado:</span>
-                  <strong className="text-slate-900">
-                    {formatCurrency(
-                      quantity *
-                        (type === 'ENTRADA' ? selectedProduct.costPrice : selectedProduct.sellingPrice)
-                    )}
-                  </strong>
-                </div>
+                <div className="flex justify-between gap-2"><span className="text-slate-500">Stock disponível:</span><strong className="text-slate-900">{selectedProduct.quantity} {selectedProduct.unit}</strong></div>
+                <div className="flex justify-between gap-2"><span className="text-slate-500">Unidade selecionada:</span><strong>{selectedUnit?.name || selectedProduct.unit} ({selectedUnit?.factor || 1} {selectedProduct.unit})</strong></div>
+                <div className="flex justify-between gap-2"><span className="text-slate-500">Preço por formato:</span><strong className="text-emerald-600">{formatCurrency(transactionPrice)}</strong></div>
+                <div className="flex justify-between gap-2"><span className="text-slate-500">Quantidade convertida:</span><strong>{stockQuantity} {selectedProduct.unit}</strong></div>
+                <div className="flex justify-between gap-2 pt-1 border-t border-slate-200"><span className="text-slate-500">Total estimado:</span><strong className="text-slate-900">{formatCurrency(quantity * transactionPrice)}</strong></div>
+              </div>
+            )}
+
+            {selectedProduct && availableUnits.length > 1 && (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Formato de {type === 'ENTRADA' ? 'compra' : 'venda'}</label>
+                <select value={selectedUnit?.name || ''} onChange={(e) => setTransactionUnit(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium">
+                  {availableUnits.map((item, index) => <option key={item.name + index} value={item.name}>{item.name} — {item.factor} {selectedProduct.unit}</option>)}
+                </select>
               </div>
             )}
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Quantidade
+                Quantidade ({selectedUnit?.name || selectedProduct?.unit || 'un.'})
               </label>
-              <input
-                type="number"
-                min="1"
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(Number(e.target.value))}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
-              />
+              <input type="number" min="0.000001" step="any" required value={quantity} onChange={(e) => setQuantity(Number(e.target.value))} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"/>
             </div>
 
             <div>
@@ -378,7 +377,7 @@ export const Movements: React.FC<MovementsProps> = ({
                       }`}
                     >
                       {mov.type === 'ENTRADA' ? '+' : '-'}
-                      {mov.quantity}
+                      {mov.transactionQuantity ?? mov.quantity}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs pt-1">
