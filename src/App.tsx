@@ -24,6 +24,7 @@ import { UsersModule } from './components/UsersModule';
 import { UserGuide } from './components/UserGuide';
 import { BillingModule } from './components/BillingModule';
 import { PlatformBillingModule } from './components/PlatformBillingModule';
+import { SupportChatModule } from './components/SupportChatModule';
 import { ToastContainer, ToastMessage } from './components/Toast';
 
 const TOKEN_STORAGE_KEY = 'estoque_pro_token';
@@ -132,7 +133,7 @@ export default function App() {
 
         setCurrentUser(meData.user);
         if (String(meData.user.email || '').trim().toLowerCase() === 'vladimirolaurindo@outlook.com') {
-          setCurrentTab('platform-billing');
+          setCurrentTab('platform-payments');
         }
         setStoreConfig(data.config);
         setProducts(data.products);
@@ -174,7 +175,7 @@ export default function App() {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
     setAuthToken(token);
     setCurrentUser(user);
-    setCurrentTab(user.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com' ? 'platform-billing' : 'dashboard');
+    setCurrentTab(user.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com' ? 'platform-payments' : 'dashboard');
     setIsLoggedIn(true);
     await fetchData(token);
     notify('success', `Bem-vindo, ${user.name}!`);
@@ -528,8 +529,16 @@ export default function App() {
             <BillingModule token={authToken} onNotify={notify} />
           )}
 
-          {currentTab === 'platform-billing' && currentUser.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com' && (
-            <PlatformBillingModule token={authToken} onNotify={notify} />
+          {isPlatformAdmin && currentTab === 'platform-customers' && (
+            <PlatformBillingModule token={authToken} onNotify={notify} section="customers" />
+          )}
+
+          {isPlatformAdmin && currentTab === 'platform-payments' && (
+            <PlatformBillingModule token={authToken} onNotify={notify} section="payments" />
+          )}
+
+          {currentTab === 'support' && (
+            <SupportChatModule token={authToken} isPlatformAdmin={isPlatformAdmin} onNotify={notify} />
           )}
         </main>
       </div>
