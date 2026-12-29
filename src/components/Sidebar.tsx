@@ -10,6 +10,7 @@ import {
   Users,
   BookOpen,
   CreditCard,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { AppUser } from '../types';
@@ -21,6 +22,7 @@ interface SidebarProps {
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
   lowStockCount: number;
+  isPlatformAdmin?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -30,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   setIsOpen,
   lowStockCount,
+  isPlatformAdmin = false,
 }) => {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -41,11 +44,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'reports', label: 'Relatórios', icon: BarChart3 },
     { id: 'users', label: 'Operadores & Acesso', icon: Users, adminOnly: true },
     { id: 'billing', label: 'Pagamentos & Manutenção', icon: CreditCard, adminOnly: true },
+    { id: 'platform-billing', label: 'Administração de Pagamentos', icon: ShieldCheck, platformOnly: true },
     { id: 'guide', label: 'Guia de Utilização', icon: BookOpen },
   ];
 
   const filteredItems = menuItems.filter((item) => {
     if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
+    if (item.platformOnly && !isPlatformAdmin) return false;
     if (item.id === 'billing' && currentUser.isAccountOwner !== true) return false;
     return true;
   });
