@@ -522,6 +522,22 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     }) });
   }));
 
+  router.patch('/api/platform/billing/customers/:id/contact', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const accountId = String(req.params.id || '');
+    const phone = String(req.body?.phone || '').trim();
+    const address = String(req.body?.address || '').trim();
+    if (!/^\+?[0-9\s().-]{6,24}$/.test(phone)) return res.status(400).json({ error: 'Introduza um número de telefone válido.' });
+    if (address.length < 5 || address.length > 250) return res.status(400).json({ error: 'O endereço deve ter entre 5 e 250 caracteres.' });
+    const updated = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      method: 'PATCH',
+      query: { id: 'eq.' + accountId, select: 'id' },
+      body: { owner_phone: phone, owner_address: address, updated_at: new Date().toISOString() },
+      prefer: 'return=representation',
+    });
+    if (!updated.length) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
+    res.json({ success: true, accountId, phone, address });
+  }));
+
   router.post('/api/platform/billing/customers/:id/cancel', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
     const accountId = String(req.params.id || '');
     const reason = String(req.body?.reason || '').trim();
