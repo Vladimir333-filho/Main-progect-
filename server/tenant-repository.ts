@@ -472,3 +472,49 @@ export async function clearAuthRateLimit(keyHash: string, scope: 'LOGIN' | 'RECO
     p_scope: scope,
   });
 }
+
+
+export async function findUserByIdGlobal(userId: string): Promise<TenantUser | null> {
+  const rows = await supabaseRequest<Record<string, any>[]>('app_users', {
+    query: { select: '*', id: filter(userId), limit: '1' },
+  });
+  return rows[0] ? normalizeUser(rows[0]) : null;
+}
+
+export async function hasStoreAccess(accountId: string, userId: string, storeId: string): Promise<boolean> {
+  if (!accountId || !userId || !storeId) return false;
+  const rows = await supabaseRequest<Record<string, any>[]>('account_store_memberships', {
+    query: {
+      select: 'id',
+      account_id: filter(accountId),
+      user_id: filter(userId),
+      store_id: filter(storeId),
+      active: 'eq.true',
+      limit: '1',
+    },
+  });
+  return rows.length === 1;
+}
+
+export async function listAccessibleStores(accountId: string, userId: string): Promise<Array<{ id: string; name: string; role: TenantUser['role'] }>> {
+  const memberships = await supabaseRequest<Record<string, any>[]>('account_store_memberships', {
+    query: {
+      select: 'store_id,role',
+      account_id: filter(accountId),
+      user_id: filter(userId),
+      active: 'eq.true',
+      order: 'created_at.asc',
+    },
+  });
+  const stores = await Promise.all(memberships.map(async (membership) => {
+    const rows = await supabaseRequest<Record<string, any>[]>('stores', {
+      query: { select: 'id,name', id: filter(String(membership.store_id)), account_id: filter(accountId), limit: '1' },
+    });
+    return rows[0] ? {
+      id: String(rows[0].id),
+      name: String(rows[0].name),
+      role: String(membership.role) as TenantUser['role'],
+    } : null;
+  }));
+  return stores.filter((store): store is { id: string; name: string; role: TenantUser['role'] } => Boolean(store));
+}
