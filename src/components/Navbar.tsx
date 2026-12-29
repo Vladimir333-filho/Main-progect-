@@ -13,6 +13,7 @@ interface NavbarProps {
   availableStores: AccountStore[];
   onSwitchStore: (storeId: string) => void;
   activeStoreId: string;
+  onCreateStore: (name: string) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -26,6 +27,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   availableStores,
   onSwitchStore,
   activeStoreId,
+  onCreateStore,
 }) => {
   const requestPushPermission = () => {
     if (!('Notification' in window)) {
@@ -97,6 +99,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               ))}
             </select>
           </label>
+        )}
+        {currentUser.role === 'ADMINISTRADOR' && (
+          <button
+            type="button"
+            onClick={() => {
+              const name = window.prompt('Nome da nova loja:');
+              if (name !== null) onCreateStore(name);
+            }}
+            className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold whitespace-nowrap"
+            title="Adicionar outra loja à mesma conta"
+          >
+            + <span className="hidden sm:inline">Nova loja</span>
+          </button>
         )}
         {/* Push Notification button */}
         <button
