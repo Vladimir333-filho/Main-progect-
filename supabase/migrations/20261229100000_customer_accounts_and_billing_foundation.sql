@@ -98,7 +98,7 @@ begin
       on delete restrict;
   end if;
 end;
-$;
+$$;
 
 create index if not exists stores_account_id_idx
   on public.stores(account_id);
