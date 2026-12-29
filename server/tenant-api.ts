@@ -223,10 +223,17 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     res.json({ stores, activeStoreId: user.storeId });
   }));
 
-  router.get('/api/billing/overview', authenticate, asyncRoute(async (req, res) => {
+  router.get('/api/billing/overview', authenticate, asyncRoute(async (req, res, next) => {
     const user = req.currentUser!;
-    const overview = await getBillingOverview(user.accountId, user.id);
-    res.json(overview);
+    try {
+      const overview = await getBillingOverview(user.accountId, user.id);
+      res.json(overview);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('apenas ao responsável pela conta')) {
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    }
   }));
 
   router.post('/api/auth/switch-store', authenticate, asyncRoute(async (req, res) => {
