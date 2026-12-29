@@ -9,6 +9,7 @@ import {
   BarChart3,
   Users,
   BookOpen,
+  CreditCard,
   X,
 } from 'lucide-react';
 import { AppUser } from '../types';
@@ -39,6 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'suppliers', label: 'Fornecedores', icon: Truck },
     { id: 'reports', label: 'Relatórios', icon: BarChart3 },
     { id: 'users', label: 'Operadores & Acesso', icon: Users, adminOnly: true },
+    { id: 'billing', label: 'Pagamentos & Manutenção', icon: CreditCard, adminOnly: true },
     { id: 'guide', label: 'Guia de Utilização', icon: BookOpen },
   ];
 
