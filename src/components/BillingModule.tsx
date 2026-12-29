@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CreditCard, RefreshCw, Clock3, CheckCircle2, XCircle, AlertCircle, Copy } from 'lucide-react';
+import { CreditCard, RefreshCw, Clock3, CheckCircle2, XCircle, AlertCircle, Copy, Upload } from 'lucide-react';
 
 type BillingOverview = {
   account: {
@@ -72,6 +72,10 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
   const [data, setData] = useState<BillingOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'BANK_TRANSFER' | 'MULTICAIXA_EXPRESS'>('BANK_TRANSFER');
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [paymentNote, setPaymentNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,6 +96,47 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
   }, [token]);
 
   useEffect(() => { void load(); }, [load]);
+
+
+  const submitAcquisition = async () => {
+    if (!proofFile) {
+      onNotify('error', 'Seleccione o comprovativo do pagamento.');
+      return;
+    }
+    if (proofFile.size > 7 * 1024 * 1024) {
+      onNotify('error', 'O comprovativo deve ter no máximo 7 MB.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Não foi possível ler o ficheiro seleccionado.'));
+        reader.readAsDataURL(proofFile);
+      });
+      const response = await fetch('/api/billing/payments', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentType: 'ACQUISITION',
+          paymentMethod,
+          note: paymentNote,
+          fileBase64: dataUrl.split(',')[1] || '',
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível submeter o comprovativo.');
+      onNotify('success', 'Comprovativo enviado. O pagamento aguarda validação administrativa.');
+      setProofFile(null);
+      setPaymentNote('');
+      await load();
+    } catch (err: any) {
+      onNotify('error', err.message || 'Falha ao enviar o comprovativo.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const copy = async (value: string, label: string) => {
     try {
@@ -183,6 +228,37 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
             <div className="flex items-center justify-between gap-2"><p className="font-bold text-slate-900">{data.paymentInstructions.expressPhone}</p><button onClick={() => void copy(data.paymentInstructions.expressPhone, 'Número Multicaixa Express')} aria-label="Copiar número" className="rounded-lg p-2 text-emerald-700 hover:bg-emerald-50"><Copy className="h-4 w-4" /></button></div>
           </div>
         </div>
+      </section>
+
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-bold text-slate-900">Enviar comprovativo de aquisição</h2>
+        <p className="mt-1 text-sm text-slate-500">Valor fixo: {money(account.acquisitionFeeKz)}. A confirmação é manual; não envie PIN, palavra-passe ou códigos de autenticação.</p>
+        {account.acquisitionPaymentStatus === 'PAID' || account.acquisitionPaymentStatus === 'WAIVED' ? (
+          <p className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm font-medium text-emerald-800">A aquisição desta conta já está regularizada.</p>
+        ) : data.payments.some((payment) => payment.paymentType === 'ACQUISITION' && payment.status === 'PENDING') ? (
+          <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm font-medium text-amber-800">Já existe um comprovativo em análise. Aguarde a validação antes de enviar outro.</p>
+        ) : (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <label className="block text-sm font-medium text-slate-700">Método de pagamento
+              <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as 'BANK_TRANSFER' | 'MULTICAIXA_EXPRESS')} className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3">
+                <option value="BANK_TRANSFER">Transferência bancária</option>
+                <option value="MULTICAIXA_EXPRESS">Multicaixa Express</option>
+              </select>
+            </label>
+            <label className="block text-sm font-medium text-slate-700">Comprovativo (PDF, JPG ou PNG; máximo 7 MB)
+              <input type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => setProofFile(event.target.files?.[0] || null)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2 text-sm" />
+            </label>
+            <label className="block text-sm font-medium text-slate-700 md:col-span-2">Observação (opcional)
+              <textarea value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm" placeholder="Ex.: nome do titular da transferência ou referência da operação." />
+            </label>
+            <div className="md:col-span-2">
+              <button disabled={!proofFile || submitting} onClick={() => void submitAcquisition()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
+                <Upload className="h-4 w-4" /> {submitting ? 'A enviar...' : 'Enviar comprovativo'}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
