@@ -89,6 +89,7 @@ export interface AppUser {
   role: 'ADMINISTRADOR' | 'OPERADOR';
   active: boolean;
   emailVerified?: boolean;
+  isAccountOwner?: boolean;
 }
 
 export interface DBData {
