@@ -8,6 +8,7 @@ import {
   Movement,
   AppUser,
   BootstrapInfo,
+  AccountStore,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
@@ -60,6 +61,7 @@ export default function App() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
+  const [availableStores, setAvailableStores] = useState<AccountStore[]>([]);
   const [currentUser, setCurrentUser] = useState<AppUser>({
     id: '',
     name: 'Utilizador',
@@ -106,6 +108,7 @@ export default function App() {
         const [meRes, storeRes] = await Promise.all([
           fetch('/api/auth/me', { headers }),
           fetch('/api/store', { headers }),
+          fetch('/api/account/stores', { headers }),
         ]);
 
         if (meRes.status === 401 || storeRes.status === 401) {
@@ -116,12 +119,14 @@ export default function App() {
           return;
         }
 
-        if (!meRes.ok || !storeRes.ok) {
+        if (!meRes.ok || !storeRes.ok || !storesRes.ok) {
           throw new Error('Erro ao carregar dados da loja.');
         }
 
         const meData = await meRes.json();
         const data: DBData = await storeRes.json();
+        const storesData: { stores: AccountStore[] } = await storesRes.json();
+        setAvailableStores(storesData.stores || []);
 
         setCurrentUser(meData.user);
         setStoreConfig(data.config);
@@ -178,7 +183,29 @@ export default function App() {
     setProducts([]);
     setMovements([]);
     setUsers([]);
+    setAvailableStores([]);
     await fetchBootstrap();
+  };
+
+  const handleSwitchStore = async (storeId: string) => {
+    if (!storeId || availableStores.length < 2) return;
+    try {
+      const res = await fetch('/api/auth/switch-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ storeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Não foi possível mudar de loja.');
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      setAuthToken(data.token);
+      setCurrentTab('dashboard');
+      setLoading(true);
+      await fetchData(data.token);
+      notify('success', 'Loja alterada com segurança.');
+    } catch (err: any) {
+      notify('error', err.message || 'Erro ao mudar de loja.');
+    }
   };
 
   const authFetch = async (url: string, options: RequestInit = {}) => {
@@ -378,6 +405,9 @@ export default function App() {
           lowStockCount={lowStockCount}
           onNavigate={setCurrentTab}
           onNotify={notify}
+          availableStores={availableStores}
+          onSwitchStore={handleSwitchStore}
+          activeStoreId={currentUser.storeId || ''}
         />
 
         <main className="desktop-workspace flex-1 p-3 sm:p-6 md:p-8 2xl:p-10 max-w-[1600px] w-full mx-auto min-w-0">
