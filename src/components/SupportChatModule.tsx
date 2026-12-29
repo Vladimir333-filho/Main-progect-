@@ -85,6 +85,17 @@ export const SupportChatModule: React.FC<Props> = ({ token, isPlatformAdmin, onN
   useEffect(() => { void loadConversations(); }, [loadConversations]);
   useEffect(() => { if (selectedId) void loadMessages(selectedId); else setMessages([]); }, [selectedId, loadMessages]);
 
+  useEffect(() => {
+    if (!selectedId) return;
+    const interval = window.setInterval(() => { void loadMessages(selectedId); }, 10000);
+    return () => window.clearInterval(interval);
+  }, [selectedId, loadMessages]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => { void loadConversations(selectedId); }, 25000);
+    return () => window.clearInterval(interval);
+  }, [selectedId, loadConversations]);
+
   const selected = conversations.find((item) => item.id === selectedId) || null;
 
   const sendMessage = async () => {
@@ -159,7 +170,7 @@ export const SupportChatModule: React.FC<Props> = ({ token, isPlatformAdmin, onN
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><MessageCircle className="h-4 w-4" /> {isPlatformAdmin ? 'Atendimento ao cliente' : 'Apoio ao cliente'}</div>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Chat de suporte</h1>
-          <p className="mt-1 text-sm text-slate-500">{isPlatformAdmin ? 'Responda às solicitações privadas enviadas pelos clientes.' : 'Envie uma mensagem directamente à administração global.'}</p>
+          <p className="mt-1 text-sm text-slate-500">{isPlatformAdmin ? 'Responda às solicitações privadas enviadas pelos clientes.' : 'Envie uma mensagem directamente à administração global. As respostas são actualizadas automaticamente.'}</p>
         </div>
         <button onClick={() => void loadConversations(selectedId)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700"><RefreshCw className="h-4 w-4" /> Actualizar</button>
       </header>
