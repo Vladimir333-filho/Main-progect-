@@ -513,26 +513,28 @@ export async function hasStoreAdminAccess(accountId: string, userId: string, sto
 }
 
 export async function listAccessibleStores(accountId: string, userId: string): Promise<Array<{ id: string; name: string; role: TenantUser['role'] }>> {
+  if (!accountId || !userId) return [];
+  // One PostgREST relationship query avoids one additional request per store.
+  // The inner join also ensures a membership cannot expose a store from another account.
   const memberships = await supabaseRequest<Record<string, any>[]>('account_store_memberships', {
     query: {
-      select: 'store_id,role',
+      select: 'role,stores!inner(id,name,account_id)',
       account_id: filter(accountId),
       user_id: filter(userId),
       active: 'eq.true',
+      'stores.account_id': filter(accountId),
       order: 'created_at.asc',
     },
   });
-  const stores = await Promise.all(memberships.map(async (membership) => {
-    const rows = await supabaseRequest<Record<string, any>[]>('stores', {
-      query: { select: 'id,name', id: filter(String(membership.store_id)), account_id: filter(accountId), limit: '1' },
-    });
-    return rows[0] ? {
-      id: String(rows[0].id),
-      name: String(rows[0].name),
+  return memberships.flatMap((membership) => {
+    const store = Array.isArray(membership.stores) ? membership.stores[0] : membership.stores;
+    if (!store?.id || !store?.name) return [];
+    return [{
+      id: String(store.id),
+      name: String(store.name),
       role: String(membership.role) as TenantUser['role'],
-    } : null;
-  }));
-  return stores.filter((store): store is { id: string; name: string; role: TenantUser['role'] } => Boolean(store));
+    }];
+  });
 }
 
 
