@@ -22,6 +22,7 @@ import { Suppliers } from './components/Suppliers';
 import { Reports } from './components/Reports';
 import { UsersModule } from './components/UsersModule';
 import { UserGuide } from './components/UserGuide';
+import { BillingModule } from './components/BillingModule';
 import { ToastContainer, ToastMessage } from './components/Toast';
 
 const TOKEN_STORAGE_KEY = 'estoque_pro_token';
@@ -516,6 +517,10 @@ export default function App() {
           )}
 
           {currentTab === 'guide' && <UserGuide />}
+
+          {currentTab === 'billing' && currentUser.role === 'ADMINISTRADOR' && (
+            <BillingModule token={authToken} onNotify={notify} />
+          )}
         </main>
       </div>
 
