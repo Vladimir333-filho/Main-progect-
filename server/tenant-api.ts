@@ -575,6 +575,152 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     res.json({ success: true, accountId, status: 'CANCELLED', message: 'Conta cancelada. Os dados e o histórico foram preservados.' });
   }));
 
+  // Private support chat: customers only see conversations belonging to their account.
+  const isPlatformAdminUser = (user: TenantUser) => {
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+    return allowedEmails.includes(String(user.email || '').trim().toLowerCase());
+  };
+
+  router.get('/api/support/conversations', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const isPlatformAdmin = isPlatformAdminUser(user);
+    const conversations = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: {
+        select: 'id,account_id,created_by_user_id,subject,status,created_at,updated_at,last_message_at',
+        ...(isPlatformAdmin ? {} : { account_id: 'eq.' + user.accountId }),
+        order: 'last_message_at.desc',
+        limit: '300',
+      },
+    });
+    const accountIds = [...new Set(conversations.map((item) => String(item.account_id)))];
+    const accounts = accountIds.length ? await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: { select: 'id,name,owner_user_id', id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const owners = accounts.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
+      query: { select: 'id,name,email', id: 'in.(' + [...new Set(accounts.map((item) => String(item.owner_user_id)))].map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const ownerById = new Map(owners.map((owner) => [String(owner.id), owner]));
+    const accountById = new Map(accounts.map((account) => [String(account.id), account]));
+    res.json({
+      conversations: conversations.map((item) => {
+        const account = accountById.get(String(item.account_id));
+        const owner = account ? ownerById.get(String(account.owner_user_id)) : null;
+        return {
+          id: String(item.id),
+          accountId: String(item.account_id),
+          subject: String(item.subject),
+          status: String(item.status),
+          createdAt: String(item.created_at),
+          updatedAt: String(item.updated_at),
+          lastMessageAt: String(item.last_message_at),
+          companyName: String(account?.name || 'Cliente'),
+          customerName: String(owner?.name || 'Utilizador'),
+          customerEmail: String(owner?.email || ''),
+        };
+      }),
+    });
+  }));
+
+  router.post('/api/support/conversations', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    if (isPlatformAdminUser(user)) return res.status(403).json({ error: 'A administração global responde às conversas existentes.' });
+    const subject = String(req.body?.subject || '').trim();
+    const body = String(req.body?.body || '').trim();
+    if (subject.length < 4 || subject.length > 120) return res.status(400).json({ error: 'O assunto deve ter entre 4 e 120 caracteres.' });
+    if (body.length < 1 || body.length > 5000) return res.status(400).json({ error: 'A mensagem deve ter entre 1 e 5.000 caracteres.' });
+    if (!user.accountId || user.accountId === 'acct-store-default') return res.status(403).json({ error: 'Esta conta não pode abrir pedidos de suporte.' });
+    const now = new Date().toISOString();
+    const conversationId = createId('support');
+    await supabaseRequest('support_conversations', {
+      method: 'POST',
+      body: { id: conversationId, account_id: user.accountId, created_by_user_id: user.id, subject, status: 'OPEN', created_at: now, updated_at: now, last_message_at: now },
+      prefer: 'return=minimal',
+    });
+    await supabaseRequest('support_messages', {
+      method: 'POST',
+      body: { id: createId('message'), conversation_id: conversationId, sender_user_id: user.id, sender_role: 'CUSTOMER', body, created_at: now },
+      prefer: 'return=minimal',
+    });
+    res.status(201).json({ success: true, conversationId });
+  }));
+
+  router.get('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: { select: 'id,account_id,status', id: 'eq.' + req.params.id, limit: '1' },
+    });
+    const conversation = rows[0];
+    if (!conversation) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    if (!isPlatformAdminUser(user) && String(conversation.account_id) !== user.accountId) {
+      return res.status(403).json({ error: 'Não tem permissão para consultar esta conversa.' });
+    }
+    const messages = await supabaseRequest<Record<string, any>[]>('support_messages', {
+      query: { select: 'id,conversation_id,sender_user_id,sender_role,body,created_at', conversation_id: 'eq.' + req.params.id, order: 'created_at.asc', limit: '1000' },
+    });
+    const senderIds = [...new Set(messages.map((item) => String(item.sender_user_id)))];
+    const senders = senderIds.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
+      query: { select: 'id,name,email', id: 'in.(' + senderIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const senderById = new Map(senders.map((item) => [String(item.id), item]));
+    res.json({
+      status: String(conversation.status),
+      messages: messages.map((item) => ({
+        id: String(item.id),
+        senderUserId: String(item.sender_user_id),
+        senderRole: String(item.sender_role),
+        senderName: String(senderById.get(String(item.sender_user_id))?.name || (item.sender_role === 'ADMIN' ? 'Suporte Gestão de Estoque Pro' : 'Cliente')),
+        body: String(item.body),
+        createdAt: String(item.created_at),
+      })),
+    });
+  }));
+
+  router.post('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const body = String(req.body?.body || '').trim();
+    if (body.length < 1 || body.length > 5000) return res.status(400).json({ error: 'A mensagem deve ter entre 1 e 5.000 caracteres.' });
+    const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: { select: 'id,account_id,status', id: 'eq.' + req.params.id, limit: '1' },
+    });
+    const conversation = rows[0];
+    if (!conversation) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    const isPlatformAdmin = isPlatformAdminUser(user);
+    if (!isPlatformAdmin && String(conversation.account_id) !== user.accountId) {
+      return res.status(403).json({ error: 'Não tem permissão para responder a esta conversa.' });
+    }
+    if (String(conversation.status) === 'CLOSED') return res.status(409).json({ error: 'Esta conversa está encerrada. Peça ao suporte para reabri-la.' });
+    const now = new Date().toISOString();
+    await supabaseRequest('support_messages', {
+      method: 'POST',
+      body: { id: createId('message'), conversation_id: req.params.id, sender_user_id: user.id, sender_role: isPlatformAdmin ? 'ADMIN' : 'CUSTOMER', body, created_at: now },
+      prefer: 'return=minimal',
+    });
+    await supabaseRequest('support_conversations', {
+      method: 'PATCH',
+      query: { id: 'eq.' + req.params.id },
+      body: { updated_at: now, last_message_at: now },
+      prefer: 'return=minimal',
+    });
+    res.status(201).json({ success: true });
+  }));
+
+  router.patch('/api/support/conversations/:id/status', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const status = String(req.body?.status || '').toUpperCase();
+    if (!['OPEN', 'CLOSED'].includes(status)) return res.status(400).json({ error: 'Estado de conversa inválido.' });
+    const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: { select: 'id', id: 'eq.' + req.params.id, limit: '1' },
+    });
+    if (!rows[0]) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    await supabaseRequest('support_conversations', {
+      method: 'PATCH',
+      query: { id: 'eq.' + req.params.id },
+      body: { status, updated_at: new Date().toISOString() },
+      prefer: 'return=minimal',
+    });
+    res.json({ success: true, status });
+  }));
+
   router.get('/api/platform/billing/payments', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
     const requestedStatus = String(req.query.status || 'PENDING').toUpperCase();
     if (!['PENDING', 'APPROVED', 'REJECTED', 'ALL'].includes(requestedStatus)) {
