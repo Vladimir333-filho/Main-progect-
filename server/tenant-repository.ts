@@ -586,12 +586,12 @@ export interface BillingOverview {
   }>;
 }
 
-export async function getBillingOverview(accountId: string): Promise<BillingOverview> {
-  if (!accountId) throw new Error('Conta de cliente inválida.');
+export async function getBillingOverview(accountId: string, userId: string): Promise<BillingOverview> {
+  if (!accountId || !userId) throw new Error('Conta de cliente inválida.');
   const [accounts, instructions, payments] = await Promise.all([
     supabaseRequest<Record<string, any>[]>('customer_accounts', {
       query: {
-        select: 'id,name,status,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,next_due_at,grace_until',
+        select: 'id,name,owner_user_id,status,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,next_due_at,grace_until',
         id: filter(accountId),
         limit: '1',
       },
@@ -610,7 +610,8 @@ export async function getBillingOverview(accountId: string): Promise<BillingOver
   ]);
   const account = accounts[0];
   const instruction = instructions[0];
-  if (!account || !instruction) throw new Error('Não foi possível carregar os dados de cobrança desta conta.');
+  if (!account || String(account.owner_user_id || '') !== userId) throw new Error('A consulta de cobrança está disponível apenas ao responsável pela conta.');
+  if (!instruction) throw new Error('As instruções de pagamento ainda não estão configuradas.');
   return {
     account: {
       id: String(account.id),
