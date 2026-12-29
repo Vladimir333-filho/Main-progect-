@@ -44,16 +44,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'reports', label: 'Relatórios', icon: BarChart3 },
     { id: 'users', label: 'Operadores & Acesso', icon: Users, adminOnly: true },
     { id: 'billing', label: 'Pagamentos & Manutenção', icon: CreditCard, adminOnly: true },
-    { id: 'platform-billing', label: 'Administração de Pagamentos', icon: ShieldCheck, platformOnly: true },
+    { id: 'platform-billing', label: 'Clientes e Pagamentos', icon: ShieldCheck, platformOnly: true },
     { id: 'guide', label: 'Guia de Utilização', icon: BookOpen },
   ];
 
-  const filteredItems = menuItems.filter((item) => {
-    if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
-    if (item.platformOnly && !isPlatformAdmin) return false;
-    if (item.id === 'billing' && currentUser.isAccountOwner !== true) return false;
-    return true;
-  });
+  const filteredItems = isPlatformAdmin
+    ? menuItems.filter((item) => item.id === 'platform-billing')
+    : menuItems.filter((item) => {
+        if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
+        if (item.platformOnly) return false;
+        if (item.id === 'billing' && currentUser.isAccountOwner !== true) return false;
+        return true;
+      });
 
   const roleLabel = currentUser.role === 'ADMINISTRADOR' ? 'Administrador' : 'Operador de Loja';
 
