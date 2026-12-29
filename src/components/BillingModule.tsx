@@ -231,6 +231,11 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
       </section>
 
 
+      <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+        <p className="text-sm font-semibold text-amber-900">Manutenção mensal</p>
+        <p className="mt-1 text-sm text-amber-800">A mensalidade de 3.000 Kz está definida. O envio do comprovativo mensal será activado depois de confirmar o calendário de vencimento e o período a que cada pagamento corresponde. A conta não será suspensa automaticamente nesta fase.</p>
+      </section>
+
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-lg font-bold text-slate-900">Enviar comprovativo de aquisição</h2>
         <p className="mt-1 text-sm text-slate-500">Valor fixo: {money(account.acquisitionFeeKz)}. A confirmação é manual; não envie PIN, palavra-passe ou códigos de autenticação.</p>
