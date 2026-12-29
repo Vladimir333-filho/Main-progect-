@@ -89,6 +89,7 @@ export const dbColumns = {
   },
   appUser: {
     storeId: 'store_id',
+    accountId: 'account_id',
     createdAt: 'created_at',
     password: 'password_hash',
     recoveryPin: 'recovery_pin_hash',
