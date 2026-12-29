@@ -20,10 +20,22 @@ with store_review as (
     count(p.id)::integer as product_count,
     count(m.id)::integer as movement_count
   from public.stores s
-  left join public.app_users u on u.store_id = s.id
-  left join public.products p on p.store_id = s.id
-  left join public.movements m on m.store_id = s.id
-  group by s.id, s.name
+  cross join lateral (
+    select
+      count(*)::integer as user_count,
+      count(*) filter (where role = 'ADMINISTRADOR')::integer as admin_count,
+      count(*) filter (where role = 'ADMINISTRADOR' and active = true)::integer as active_admin_count
+    from public.app_users
+    where store_id = s.id
+  ) u
+  cross join lateral (
+    select count(*)::integer as product_count
+    from public.products where store_id = s.id
+  ) p
+  cross join lateral (
+    select count(*)::integer as movement_count
+    from public.movements where store_id = s.id
+  ) m
 ),
 checks as (
   select
