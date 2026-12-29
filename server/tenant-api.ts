@@ -646,9 +646,11 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.get('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+    const conversationId = String(conversationId || '');
+    if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
     const user = req.currentUser!;
     const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
-      query: { select: 'id,account_id,status', id: 'eq.' + req.params.id, limit: '1' },
+      query: { select: 'id,account_id,status', id: 'eq.' + conversationId, limit: '1' },
     });
     const conversation = rows[0];
     if (!conversation) return res.status(404).json({ error: 'Conversa não encontrada.' });
@@ -656,7 +658,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       return res.status(403).json({ error: 'Não tem permissão para consultar esta conversa.' });
     }
     const messages = await supabaseRequest<Record<string, any>[]>('support_messages', {
-      query: { select: 'id,conversation_id,sender_user_id,sender_role,body,created_at', conversation_id: 'eq.' + req.params.id, order: 'created_at.asc', limit: '1000' },
+      query: { select: 'id,conversation_id,sender_user_id,sender_role,body,created_at', conversation_id: 'eq.' + conversationId, order: 'created_at.asc', limit: '1000' },
     });
     const senderIds = [...new Set(messages.map((item) => String(item.sender_user_id)))];
     const senders = senderIds.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
@@ -677,11 +679,13 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.post('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+    const conversationId = String(conversationId || '');
+    if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
     const user = req.currentUser!;
     const body = String(req.body?.body || '').trim();
     if (body.length < 1 || body.length > 5000) return res.status(400).json({ error: 'A mensagem deve ter entre 1 e 5.000 caracteres.' });
     const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
-      query: { select: 'id,account_id,status', id: 'eq.' + req.params.id, limit: '1' },
+      query: { select: 'id,account_id,status', id: 'eq.' + conversationId, limit: '1' },
     });
     const conversation = rows[0];
     if (!conversation) return res.status(404).json({ error: 'Conversa não encontrada.' });
@@ -693,12 +697,12 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const now = new Date().toISOString();
     await supabaseRequest('support_messages', {
       method: 'POST',
-      body: { id: createId('message'), conversation_id: req.params.id, sender_user_id: user.id, sender_role: isPlatformAdmin ? 'ADMIN' : 'CUSTOMER', body, created_at: now },
+      body: { id: createId('message'), conversation_id: conversationId, sender_user_id: user.id, sender_role: isPlatformAdmin ? 'ADMIN' : 'CUSTOMER', body, created_at: now },
       prefer: 'return=minimal',
     });
     await supabaseRequest('support_conversations', {
       method: 'PATCH',
-      query: { id: 'eq.' + req.params.id },
+      query: { id: 'eq.' + conversationId },
       body: { updated_at: now, last_message_at: now },
       prefer: 'return=minimal',
     });
@@ -706,15 +710,17 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.patch('/api/support/conversations/:id/status', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const conversationId = String(conversationId || '');
+    if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
     const status = String(req.body?.status || '').toUpperCase();
     if (!['OPEN', 'CLOSED'].includes(status)) return res.status(400).json({ error: 'Estado de conversa inválido.' });
     const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
-      query: { select: 'id', id: 'eq.' + req.params.id, limit: '1' },
+      query: { select: 'id', id: 'eq.' + conversationId, limit: '1' },
     });
     if (!rows[0]) return res.status(404).json({ error: 'Conversa não encontrada.' });
     await supabaseRequest('support_conversations', {
       method: 'PATCH',
-      query: { id: 'eq.' + req.params.id },
+      query: { id: 'eq.' + conversationId },
       body: { status, updated_at: new Date().toISOString() },
       prefer: 'return=minimal',
     });
