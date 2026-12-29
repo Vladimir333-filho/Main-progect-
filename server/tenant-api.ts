@@ -335,8 +335,9 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     const requester = token ? await resolveSessionUser(token) : null;
-    if (!requester || requester.role !== 'ADMINISTRADOR') {
-      return res.status(403).json({ error: 'Para criar um operador, é necessário iniciar sessão como Administrador.' });
+    if (!requester || requester.role !== 'ADMINISTRADOR' ||
+        !(await hasStoreAdminAccess(requester.accountId, requester.id, requester.storeId))) {
+      return res.status(403).json({ error: 'Para criar um operador, é necessário ser Administrador desta loja.' });
     }
     const operator = await createOperator({
       storeId: requester.storeId,
