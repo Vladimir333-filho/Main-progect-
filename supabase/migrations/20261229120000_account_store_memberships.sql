@@ -89,3 +89,8 @@ grant all on public.account_store_memberships to service_role;
 
 comment on table public.account_store_memberships is
   'Permissões por utilizador e loja dentro da conta do cliente; acesso apenas através da API server-side.';
+
+revoke all on function public.sync_new_user_store_membership() from public, anon, authenticated;
+revoke all on function public.grant_account_owner_store_access() from public, anon, authenticated;
+grant execute on function public.sync_new_user_store_membership() to service_role;
+grant execute on function public.grant_account_owner_store_access() to service_role;
