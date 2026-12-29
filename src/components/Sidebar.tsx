@@ -46,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const filteredItems = menuItems.filter((item) => {
     if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
+    if (item.id === 'billing' && currentUser.isAccountOwner !== true) return false;
     return true;
   });
 
