@@ -297,7 +297,6 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     }
     const operator = await createOperator({
       storeId: requester.storeId,
-      accountId: requester.accountId,
       userId: createId('usr'),
       name: String(name),
       email: cleanEmail,
