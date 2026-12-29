@@ -50,19 +50,18 @@ export const SupportChatModule: React.FC<Props> = ({ token, isPlatformAdmin, onN
       if (!response.ok) throw new Error(result.error || 'Não foi possível carregar as conversas.');
       const list: Conversation[] = result.conversations || [];
       setConversations(list);
-      const nextId = preferredId && list.some((item) => item.id === preferredId)
+      setSelectedId((currentId) => preferredId && list.some((item) => item.id === preferredId)
         ? preferredId
-        : selectedId && list.some((item) => item.id === selectedId)
-          ? selectedId
-          : list[0]?.id || '';
-      setSelectedId(nextId);
+        : currentId && list.some((item) => item.id === currentId)
+          ? currentId
+          : list[0]?.id || '');
       if (!isPlatformAdmin && list.length === 0) setCreating(true);
     } catch (error: any) {
       onNotify('error', error.message || 'Erro ao carregar o suporte.');
     } finally {
       setLoading(false);
     }
-  }, [token, selectedId, isPlatformAdmin, onNotify]);
+  }, [token, isPlatformAdmin, onNotify]);
 
   const loadMessages = useCallback(async (conversationId: string) => {
     if (!conversationId) { setMessages([]); return; }
