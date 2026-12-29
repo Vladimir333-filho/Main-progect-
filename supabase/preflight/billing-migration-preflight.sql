@@ -14,11 +14,11 @@ with store_review as (
   select
     s.id,
     s.name,
-    count(u.id)::integer as user_count,
-    count(u.id) filter (where u.role = 'ADMINISTRADOR')::integer as admin_count,
-    count(u.id) filter (where u.role = 'ADMINISTRADOR' and u.active = true)::integer as active_admin_count,
-    count(p.id)::integer as product_count,
-    count(m.id)::integer as movement_count
+    u.user_count,
+    u.admin_count,
+    u.active_admin_count,
+    p.product_count,
+    m.movement_count
   from public.stores s
   cross join lateral (
     select
