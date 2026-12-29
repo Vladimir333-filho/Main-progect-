@@ -208,6 +208,27 @@ export default function App() {
     }
   };
 
+  const handleCreateStore = async (name: string) => {
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      notify('error', 'Introduza um nome de loja com pelo menos 2 caracteres.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/account/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ name: cleanName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Não foi possível criar a loja.');
+      await fetchData();
+      notify('success', `Loja "${cleanName}" criada na sua conta.`);
+    } catch (err: any) {
+      notify('error', err.message || 'Erro ao criar loja.');
+    }
+  };
+
   const authFetch = async (url: string, options: RequestInit = {}) => {
     const res = await fetch(url, {
       ...options,
@@ -408,6 +429,7 @@ export default function App() {
           availableStores={availableStores}
           onSwitchStore={handleSwitchStore}
           activeStoreId={currentUser.storeId || ''}
+          onCreateStore={handleCreateStore}
         />
 
         <main className="desktop-workspace flex-1 p-3 sm:p-6 md:p-8 2xl:p-10 max-w-[1600px] w-full mx-auto min-w-0">
