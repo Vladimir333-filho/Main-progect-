@@ -52,6 +52,7 @@ function safeUser(user: TenantUser) {
   return {
     id: user.id,
     storeId: user.storeId,
+    accountId: user.accountId,
     name: user.name,
     email: user.email,
     role: user.role,
@@ -232,6 +233,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       const user: TenantUser = {
         id: createId('usr'),
         storeId: createId('store'),
+        accountId: '',
         name: String(name).trim(),
         email: cleanEmail,
         password: hashSecret(String(password)),
@@ -240,6 +242,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         active: true,
         emailVerified: !shouldVerify,
       };
+      user.accountId = `acct-${user.storeId}`;
       await registerStoreAdmin({
         storeId: user.storeId,
         storeName: String(storeName).trim(),
