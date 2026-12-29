@@ -1,0 +1,148 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+
+type Payment = {
+  id: string;
+  accountId: string;
+  accountName: string;
+  paymentType: 'ACQUISITION' | 'MONTHLY';
+  paymentMethod: 'BANK_TRANSFER' | 'MULTICAIXA_EXPRESS';
+  amountKz: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  customerNote: string;
+  adminNote: string;
+  createdAt: string;
+  reviewedAt: string | null;
+  proofAvailable: boolean;
+};
+
+interface Props {
+  token: string;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+const money = (value: number) => new Intl.NumberFormat('pt-AO', {
+  style: 'currency', currency: 'AOA', maximumFractionDigits: 0,
+}).format(value);
+
+export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [status, setStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'>('PENDING');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState('');
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/platform/billing/payments?status=' + status, {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os pagamentos.');
+      setPayments(result.payments || []);
+    } catch (err: any) {
+      setError(err.message || 'Falha ao carregar a fila de pagamentos.');
+    } finally {
+      setLoading(false);
+    }
+  }, [status, token]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const review = async (payment: Payment, decision: 'APPROVED' | 'REJECTED') => {
+    const note = String(notes[payment.id] || '').trim();
+    if (decision === 'REJECTED' && note.length < 3) {
+      onNotify('error', 'Indique o motivo da rejeição antes de continuar.');
+      return;
+    }
+    setBusyId(payment.id);
+    try {
+      const response = await fetch('/api/platform/billing/payments/' + encodeURIComponent(payment.id) + '/review', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, note }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível rever o pagamento.');
+      onNotify('success', decision === 'APPROVED' ? 'Pagamento aprovado.' : 'Pagamento rejeitado.');
+      await load();
+    } catch (err: any) {
+      onNotify('error', err.message || 'Erro ao rever o pagamento.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><ShieldCheck className="h-4 w-4" /> Administração global</div>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900">Revisão de pagamentos</h1>
+          <p className="mt-1 text-sm text-slate-500">Acesso reservado ao email autorizado da plataforma.</p>
+        </div>
+        <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
+          <RefreshCw className="h-4 w-4" /> Actualizar
+        </button>
+      </header>
+
+      <div className="flex flex-wrap gap-2">
+        {(['PENDING', 'APPROVED', 'REJECTED', 'ALL'] as const).map((item) => (
+          <button key={item} onClick={() => setStatus(item)} className={'rounded-xl px-4 py-2 text-sm font-semibold ' + (status === item ? 'bg-emerald-600 text-white' : 'border border-slate-200 bg-white text-slate-700')}>
+            {item === 'PENDING' ? 'Por analisar' : item === 'APPROVED' ? 'Aprovados' : item === 'REJECTED' ? 'Rejeitados' : 'Todos'}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}
+      {loading ? (
+        <div className="flex min-h-40 items-center justify-center text-slate-500"><RefreshCw className="mr-2 h-5 w-5 animate-spin" /> A carregar pagamentos...</div>
+      ) : payments.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Não existem pagamentos nesta categoria.</div>
+      ) : (
+        <div className="space-y-4">
+          {payments.map((payment) => (
+            <article key={payment.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-bold text-slate-900">{payment.accountName}</h2>
+                  <p className="mt-1 text-sm text-slate-600">{payment.paymentType === 'ACQUISITION' ? 'Aquisição da plataforma' : 'Manutenção mensal'} · {payment.paymentMethod === 'BANK_TRANSFER' ? 'Transferência bancária' : 'Multicaixa Express'}</p>
+                  <p className="mt-1 text-xs text-slate-500">Submetido em {new Date(payment.createdAt).toLocaleString('pt-AO')}</p>
+                  {payment.periodStart && <p className="mt-1 text-xs text-slate-500">Período: {payment.periodStart} a {payment.periodEnd}</p>}
+                </div>
+                <div className="text-right">
+                  <p className="text-xl font-bold text-slate-900">{money(payment.amountKz)}</p>
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
+                    {payment.status === 'APPROVED' ? <CheckCircle2 className="h-3.5 w-3.5" /> : payment.status === 'REJECTED' ? <XCircle className="h-3.5 w-3.5" /> : <Clock3 className="h-3.5 w-3.5" />}
+                    {payment.status === 'APPROVED' ? 'Aprovado' : payment.status === 'REJECTED' ? 'Rejeitado' : 'Por analisar'}
+                  </span>
+                </div>
+              </div>
+              {payment.customerNote && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Nota do cliente: {payment.customerNote}</p>}
+              <p className="mt-3 text-xs text-slate-500">{payment.proofAvailable ? 'Comprovativo registado; visualização segura será disponibilizada na etapa de anexos.' : 'Sem comprovativo anexado.'}</p>
+              {payment.status === 'PENDING' && (
+                <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Nota / motivo (obrigatório para rejeitar)
+                    <textarea value={notes[payment.id] || ''} onChange={(event) => setNotes((prev) => ({ ...prev, [payment.id]: event.target.value }))} rows={2} maxLength={1000} className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm outline-none focus:border-emerald-500" placeholder="Escreva uma observação ou o motivo da rejeição." />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button disabled={busyId === payment.id} onClick={() => void review(payment, 'APPROVED')} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Aprovar pagamento</button>
+                    <button disabled={busyId === payment.id} onClick={() => void review(payment, 'REJECTED')} className="rounded-xl border border-rose-300 bg-white px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50">Rejeitar</button>
+                  </div>
+                </div>
+              )}
+              {payment.adminNote && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Nota da administração: {payment.adminNote}</p>}
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
