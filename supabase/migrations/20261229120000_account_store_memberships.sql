@@ -24,6 +24,29 @@ where u.account_id is not null
 on conflict (account_id, user_id, store_id) do update
 set role = excluded.role, active = excluded.active;
 
+-- Every newly registered user receives access to their own initial store.
+create or replace function public.sync_new_user_store_membership()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+begin
+  if new.account_id is not null and new.store_id is not null then
+    insert into public.account_store_memberships(account_id, user_id, store_id, role, active)
+    values (new.account_id, new.id, new.store_id, new.role, new.active)
+    on conflict (account_id, user_id, store_id) do update
+    set role = excluded.role, active = excluded.active;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists trg_sync_new_user_store_membership on public.app_users;
+create trigger trg_sync_new_user_store_membership
+after insert or update of account_id, store_id, role, active on public.app_users
+for each row execute function public.sync_new_user_store_membership();
+
 -- When an account owner adds another store, grant the owner access to it.
 create or replace function public.grant_account_owner_store_access()
 returns trigger
