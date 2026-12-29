@@ -11,6 +11,7 @@ import {
   BookOpen,
   CreditCard,
   ShieldCheck,
+  MessageCircle,
   X,
 } from 'lucide-react';
 import { AppUser } from '../types';
@@ -44,12 +45,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'reports', label: 'Relatórios', icon: BarChart3 },
     { id: 'users', label: 'Operadores & Acesso', icon: Users, adminOnly: true },
     { id: 'billing', label: 'Pagamentos & Manutenção', icon: CreditCard, adminOnly: true },
-    { id: 'platform-billing', label: 'Clientes e Pagamentos', icon: ShieldCheck, platformOnly: true },
+    { id: 'platform-customers', label: 'Gestão de clientes', icon: Users, platformOnly: true },
+    { id: 'platform-payments', label: 'Gestão de pagamentos', icon: ShieldCheck, platformOnly: true },
+    { id: 'support', label: 'Chat de suporte', icon: MessageCircle },
     { id: 'guide', label: 'Guia de Utilização', icon: BookOpen },
   ];
 
   const filteredItems = isPlatformAdmin
-    ? menuItems.filter((item) => item.id === 'platform-billing')
+    ? menuItems.filter((item) => ['platform-customers', 'platform-payments', 'support'].includes(item.id))
     : menuItems.filter((item) => {
         if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
         if (item.platformOnly) return false;
