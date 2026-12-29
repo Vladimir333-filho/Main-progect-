@@ -9,6 +9,7 @@ type BillingOverview = {
     acquisitionFeeKz: number;
     acquisitionPaymentStatus: 'PENDING' | 'PAID' | 'WAIVED';
     monthlyFeeKz: number;
+    activatedAt: string | null;
     nextDueAt: string | null;
     graceUntil: string | null;
   };
@@ -98,7 +99,7 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
   useEffect(() => { void load(); }, [load]);
 
 
-  const submitAcquisition = async () => {
+  const submitPayment = async (paymentType: 'ACQUISITION' | 'MONTHLY') => {
     if (!proofFile) {
       onNotify('error', 'Seleccione o comprovativo do pagamento.');
       return;
@@ -119,7 +120,7 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          paymentType: 'ACQUISITION',
+          paymentType,
           paymentMethod,
           note: paymentNote,
           fileBase64: dataUrl.split(',')[1] || '',
@@ -127,7 +128,7 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Não foi possível submeter o comprovativo.');
-      onNotify('success', 'Comprovativo enviado. O pagamento aguarda validação administrativa.');
+      onNotify('success', paymentType === 'ACQUISITION' ? 'Comprovativo de aquisição enviado. Aguarda validação administrativa.' : 'Comprovativo de manutenção enviado. Aguarda validação administrativa.');
       setProofFile(null);
       setPaymentNote('');
       await load();
@@ -171,6 +172,9 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
   if (!data) return null;
 
   const account = data.account;
+  const todayLuanda = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const monthlyDue = Boolean(account.nextDueAt && todayLuanda >= account.nextDueAt.slice(0, 10));
+  const monthlyPending = data.payments.some((payment) => payment.paymentType === 'MONTHLY' && payment.status === 'PENDING');
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -231,9 +235,10 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
       </section>
 
 
-      <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-        <p className="text-sm font-semibold text-amber-900">Manutenção mensal</p>
-        <p className="mt-1 text-sm text-amber-800">A mensalidade de 3.000 Kz está definida. O envio do comprovativo mensal será activado depois de confirmar o calendário de vencimento e o período a que cada pagamento corresponde. A conta não será suspensa automaticamente nesta fase.</p>
+      <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+        <p className="text-sm font-semibold text-emerald-900">Oferta de lançamento — Janeiro de 2027 gratuito</p>
+        <p className="mt-1 text-sm text-emerald-800">A manutenção custa 3.000 Kz por cada ciclo de 30 dias. A contagem começa na activação, mas Janeiro de 2027 é gratuito. A primeira cobrança só poderá ocorrer a partir de Fevereiro de 2027 e depois de terminar o período inicial de 30 dias.</p>
+        <p className="mt-2 text-xs text-emerald-800">Data de activação: {date(account.activatedAt)} · Primeiro vencimento previsto: {date(account.nextDueAt)}</p>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -258,8 +263,40 @@ export const BillingModule: React.FC<BillingModuleProps> = ({ token, onNotify })
               <textarea value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm" placeholder="Ex.: nome do titular da transferência ou referência da operação." />
             </label>
             <div className="md:col-span-2">
-              <button disabled={!proofFile || submitting} onClick={() => void submitAcquisition()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
+              <button disabled={!proofFile || submitting} onClick={() => void submitPayment('ACQUISITION')} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
                 <Upload className="h-4 w-4" /> {submitting ? 'A enviar...' : 'Enviar comprovativo'}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-bold text-slate-900">Enviar comprovativo de manutenção</h2>
+        <p className="mt-1 text-sm text-slate-500">Valor por ciclo de 30 dias: {money(account.monthlyFeeKz)}.</p>
+        {!account.activatedAt ? (
+          <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">A manutenção ficará disponível depois da aprovação da aquisição e activação da conta.</p>
+        ) : !monthlyDue ? (
+          <p className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">Ainda está no período gratuito ou antes do primeiro vencimento. Não é necessário pagar agora.</p>
+        ) : monthlyPending ? (
+          <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Já existe um comprovativo de manutenção em análise. Aguarde a validação administrativa.</p>
+        ) : (
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <label className="block text-sm font-medium text-slate-700">Método de pagamento
+              <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as 'BANK_TRANSFER' | 'MULTICAIXA_EXPRESS')} className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3">
+                <option value="BANK_TRANSFER">Transferência bancária</option>
+                <option value="MULTICAIXA_EXPRESS">Multicaixa Express</option>
+              </select>
+            </label>
+            <label className="block text-sm font-medium text-slate-700">Comprovativo (PDF, JPG ou PNG; máximo 7 MB)
+              <input type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => setProofFile(event.target.files?.[0] || null)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-2 text-sm" />
+            </label>
+            <label className="block text-sm font-medium text-slate-700 md:col-span-2">Observação (opcional)
+              <textarea value={paymentNote} onChange={(event) => setPaymentNote(event.target.value)} maxLength={500} rows={2} className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm" placeholder="Referência da transferência ou operação." />
+            </label>
+            <div className="md:col-span-2">
+              <button disabled={!proofFile || submitting} onClick={() => void submitPayment('MONTHLY')} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
+                <Upload className="h-4 w-4" /> {submitting ? 'A enviar...' : 'Enviar comprovativo de manutenção'}
               </button>
             </div>
           </div>
