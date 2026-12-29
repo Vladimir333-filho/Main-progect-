@@ -132,6 +132,7 @@ export async function updateUser(
 
 export async function createOperator(input: {
   storeId: string;
+  accountId: string;
   userId: string;
   name: string;
   email: string;
@@ -145,6 +146,7 @@ export async function createOperator(input: {
     body: {
       id: input.userId,
       store_id: input.storeId,
+      account_id: input.accountId,
       name: input.name.trim(),
       email: input.email.trim().toLowerCase(),
       password_hash: input.passwordHash,
