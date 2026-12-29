@@ -97,7 +97,8 @@ begin
       foreign key (owner_user_id) references public.app_users(id)
       on delete restrict;
   end if;
-end $;
+end;
+$;
 
 create index if not exists stores_account_id_idx
   on public.stores(account_id);
