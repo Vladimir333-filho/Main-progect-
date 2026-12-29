@@ -11,6 +11,7 @@ import {
 export interface TenantUser {
   id: string;
   storeId: string;
+  accountId: string;
   name: string;
   email: string;
   password?: string;
@@ -46,6 +47,7 @@ export function normalizeUser(row: Record<string, any>): TenantUser {
   return {
     ...user,
     storeId: String(user.storeId || row.store_id || ''),
+    accountId: String(user.accountId || row.account_id || ''),
     email: String(user.email || '').toLowerCase(),
     emailVerified: user.emailVerified !== false,
     active: user.active !== false,
@@ -130,6 +132,7 @@ export async function updateUser(
 
 export async function createOperator(input: {
   storeId: string;
+  accountId: string;
   userId: string;
   name: string;
   email: string;
@@ -143,6 +146,7 @@ export async function createOperator(input: {
     body: {
       id: input.userId,
       store_id: input.storeId,
+      account_id: input.accountId,
       name: input.name.trim(),
       email: input.email.trim().toLowerCase(),
       password_hash: input.passwordHash,
