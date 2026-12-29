@@ -44,7 +44,7 @@ import {
   verifyPasswordResetToken,
   verifySecret,
 } from './auth-service.ts';
-import { supabaseRequest, supabaseRpc } from './supabase.ts';
+import { deletePrivateStorageObject, supabaseRequest, supabaseRpc, uploadPrivateStorageObject } from './supabase.ts';
 
 type TenantRequest = Request & { currentUser?: TenantUser };
 type MailSender = (params: {
@@ -249,6 +249,104 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       }
       next(error);
     }
+  }));
+
+
+  router.post('/api/billing/payments', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    if (!(await isAccountOwner(user.accountId, user.id))) {
+      return res.status(403).json({ error: 'Apenas o responsável pela conta pode submeter pagamentos.' });
+    }
+    const paymentType = String(req.body?.paymentType || '').toUpperCase();
+    const paymentMethod = String(req.body?.paymentMethod || '').toUpperCase();
+    const customerNote = String(req.body?.note || '').trim();
+    const encodedFile = String(req.body?.fileBase64 || '').replace(/^data:[^,]+,/, '');
+    if (paymentType !== 'ACQUISITION') {
+      return res.status(409).json({ error: 'A submissão da manutenção mensal será activada depois de definirmos o calendário de vencimentos. A aquisição já está disponível.' });
+    }
+    if (!['BANK_TRANSFER', 'MULTICAIXA_EXPRESS'].includes(paymentMethod)) {
+      return res.status(400).json({ error: 'Seleccione transferência bancária ou Multicaixa Express.' });
+    }
+    if (!encodedFile || encodedFile.length > 9800000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encodedFile)) {
+      return res.status(400).json({ error: 'Anexe um comprovativo PDF, JPG ou PNG até 7 MB.' });
+    }
+    if (customerNote.length > 500) {
+      return res.status(400).json({ error: 'A observação não pode ultrapassar 500 caracteres.' });
+    }
+    const fileBytes = Buffer.from(encodedFile, 'base64');
+    if (!fileBytes.length || fileBytes.length > 7 * 1024 * 1024) {
+      return res.status(400).json({ error: 'O comprovativo deve ter no máximo 7 MB.' });
+    }
+    let extension = '';
+    let contentType = '';
+    if (fileBytes.subarray(0, 5).toString('ascii') === '%PDF-') {
+      extension = 'pdf'; contentType = 'application/pdf';
+    } else if (fileBytes[0] === 0xff && fileBytes[1] === 0xd8 && fileBytes[2] === 0xff) {
+      extension = 'jpg'; contentType = 'image/jpeg';
+    } else if (fileBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+      extension = 'png'; contentType = 'image/png';
+    } else {
+      return res.status(400).json({ error: 'O ficheiro não corresponde a um PDF, JPG ou PNG válido.' });
+    }
+
+    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: {
+        select: 'id,acquisition_fee_kz,acquisition_payment_status',
+        id: 'eq.' + user.accountId,
+        owner_user_id: 'eq.' + user.id,
+        limit: '1',
+      },
+    });
+    const account = accounts[0];
+    if (!account) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
+    if (account.acquisition_payment_status === 'PAID' || account.acquisition_payment_status === 'WAIVED') {
+      return res.status(409).json({ error: 'A aquisição desta conta já está regularizada.' });
+    }
+    const existing = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: {
+        select: 'id',
+        account_id: 'eq.' + user.accountId,
+        payment_type: 'eq.ACQUISITION',
+        status: 'eq.PENDING',
+        limit: '1',
+      },
+    });
+    if (existing.length) return res.status(409).json({ error: 'Já existe um comprovativo de aquisição em análise. Aguarde a revisão.' });
+
+    const paymentId = createId('pay');
+    const storagePath = user.accountId + '/' + paymentId + '.' + extension;
+    await uploadPrivateStorageObject('billing-proofs', storagePath, fileBytes, contentType);
+    try {
+      await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          id: paymentId,
+          account_id: user.accountId,
+          submitted_by_user_id: user.id,
+          payment_type: 'ACQUISITION',
+          payment_method: paymentMethod,
+          amount_kz: Number(account.acquisition_fee_kz),
+          status: 'PENDING',
+          proof_storage_path: storagePath,
+          customer_note: customerNote,
+        },
+      });
+      await supabaseRequest('billing_payment_events', {
+        method: 'POST',
+        body: {
+          id: createId('bevt'),
+          payment_id: paymentId,
+          actor_user_id: user.id,
+          event_type: 'SUBMITTED',
+          details: 'Comprovativo de aquisição submetido pelo responsável da conta.',
+        },
+      });
+    } catch (error) {
+      try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      throw error;
+    }
+    res.status(201).json({ success: true, paymentId, status: 'PENDING', amountKz: Number(account.acquisition_fee_kz) });
   }));
 
   router.get('/api/platform/billing/payments', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
