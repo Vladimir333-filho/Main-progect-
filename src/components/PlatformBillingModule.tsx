@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle, FileText, Search, Ban, Users } from 'lucide-react';
+import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle, FileText, Search, Ban, Users, Pencil } from 'lucide-react';
 
 type Payment = {
   id: string;
@@ -92,6 +92,26 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
   }, [token, onNotify]);
 
   useEffect(() => { void loadCustomers(); }, [loadCustomers]);
+
+  const editCustomerContact = async (customer: Customer) => {
+    const phone = window.prompt('Número de telefone do cliente:', customer.phone || '');
+    if (phone === null) return;
+    const address = window.prompt('Endereço completo do cliente:', customer.address || '');
+    if (address === null) return;
+    try {
+      const response = await fetch('/api/platform/billing/customers/' + encodeURIComponent(customer.accountId) + '/contact', {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: phone.trim(), address: address.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível actualizar os contactos.');
+      onNotify('success', 'Contactos do cliente actualizados.');
+      await loadCustomers();
+    } catch (err: any) {
+      onNotify('error', err.message || 'Falha ao actualizar os contactos.');
+    }
+  };
 
   const cancelCustomer = async (customer: Customer) => {
     const reason = window.prompt('Indique o motivo do cancelamento por falta de pagamento:');
@@ -272,7 +292,8 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
                 {customer.accountStatus === 'CANCELLED' ? (
                   <p className="mt-3 text-xs text-rose-700">Cancelada em {customer.cancelledAt ? new Date(customer.cancelledAt).toLocaleString('pt-AO') : '—'} · {customer.cancellationReason}</p>
                 ) : (
-                  <div className="mt-3 flex justify-end border-t border-slate-100 pt-3">
+                  <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                    <button onClick={() => void editCustomerContact(customer)} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700"><Pencil className="h-4 w-4" /> Editar contacto</button>
                     <button disabled={cancelBusyId === customer.accountId} onClick={() => void cancelCustomer(customer)} className="inline-flex items-center gap-2 rounded-xl border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 disabled:opacity-50"><Ban className="h-4 w-4" /> {cancelBusyId === customer.accountId ? 'A cancelar...' : 'Cancelar conta por falta de pagamento'}</button>
                   </div>
                 )}
