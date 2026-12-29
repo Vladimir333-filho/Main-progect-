@@ -496,6 +496,22 @@ export async function hasStoreAccess(accountId: string, userId: string, storeId:
   return rows.length === 1;
 }
 
+export async function hasStoreAdminAccess(accountId: string, userId: string, storeId: string): Promise<boolean> {
+  if (!accountId || !userId || !storeId) return false;
+  const rows = await supabaseRequest<Record<string, any>[]>('account_store_memberships', {
+    query: {
+      select: 'id',
+      account_id: filter(accountId),
+      user_id: filter(userId),
+      store_id: filter(storeId),
+      role: 'eq.ADMINISTRADOR',
+      active: 'eq.true',
+      limit: '1',
+    },
+  });
+  return rows.length === 1;
+}
+
 export async function listAccessibleStores(accountId: string, userId: string): Promise<Array<{ id: string; name: string; role: TenantUser['role'] }>> {
   const memberships = await supabaseRequest<Record<string, any>[]>('account_store_memberships', {
     query: {
