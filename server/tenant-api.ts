@@ -321,8 +321,8 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const paymentMethod = String(req.body?.paymentMethod || '').toUpperCase();
     const customerNote = String(req.body?.note || '').trim();
     const encodedFile = String(req.body?.fileBase64 || '').replace(/^data:[^,]+,/, '');
-    if (paymentType !== 'ACQUISITION') {
-      return res.status(409).json({ error: 'A submissão da manutenção mensal será activada depois de definirmos o calendário de vencimentos. A aquisição já está disponível.' });
+    if (!['ACQUISITION', 'MONTHLY'].includes(paymentType)) {
+      return res.status(400).json({ error: 'Tipo de pagamento inválido.' });
     }
     if (!['BANK_TRANSFER', 'MULTICAIXA_EXPRESS'].includes(paymentMethod)) {
       return res.status(400).json({ error: 'Seleccione transferência bancária ou Multicaixa Express.' });
@@ -351,7 +351,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
 
     const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
       query: {
-        select: 'id,acquisition_fee_kz,acquisition_payment_status',
+        select: 'id,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,next_due_at,activated_at',
         id: 'eq.' + user.accountId,
         owner_user_id: 'eq.' + user.id,
         limit: '1',
@@ -359,19 +359,53 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     });
     const account = accounts[0];
     if (!account) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
-    if (account.acquisition_payment_status === 'PAID' || account.acquisition_payment_status === 'WAIVED') {
-      return res.status(409).json({ error: 'A aquisição desta conta já está regularizada.' });
+    let amountKz = Number(account.acquisition_fee_kz);
+    let periodStart: string | null = null;
+    let periodEnd: string | null = null;
+    if (paymentType === 'ACQUISITION') {
+      if (account.acquisition_payment_status === 'PAID' || account.acquisition_payment_status === 'WAIVED') {
+        return res.status(409).json({ error: 'A aquisição desta conta já está regularizada.' });
+      }
+      const existing = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        query: {
+          select: 'id',
+          account_id: 'eq.' + user.accountId,
+          payment_type: 'eq.ACQUISITION',
+          status: 'eq.PENDING',
+          limit: '1',
+        },
+      });
+      if (existing.length) return res.status(409).json({ error: 'Já existe um comprovativo de aquisição em análise. Aguarde a revisão.' });
+    } else {
+      if (account.acquisition_payment_status !== 'PAID') {
+        return res.status(409).json({ error: 'A manutenção só fica disponível depois da aprovação do pagamento de aquisição.' });
+      }
+      if (!account.activated_at || !account.next_due_at) {
+        return res.status(409).json({ error: 'A data de início da manutenção ainda não está definida.' });
+      }
+      const todayLuanda = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+      periodStart = String(account.next_due_at).slice(0, 10);
+      if (todayLuanda < periodStart) {
+        return res.status(409).json({ error: 'A manutenção ainda está no período gratuito. Primeiro vencimento: ' + periodStart + '.' });
+      }
+      const start = new Date(periodStart + 'T00:00:00.000Z');
+      const end = new Date(start.getTime() + 29 * 24 * 60 * 60 * 1000);
+      periodEnd = end.toISOString().slice(0, 10);
+      amountKz = Number(account.monthly_fee_kz);
+      const existing = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        query: {
+          select: 'id,status',
+          account_id: 'eq.' + user.accountId,
+          payment_type: 'eq.MONTHLY',
+          period_start: 'eq.' + periodStart,
+          status: 'in.(PENDING,APPROVED)',
+          limit: '1',
+        },
+      });
+      if (existing.length) return res.status(409).json({ error: 'Já existe um pagamento submetido ou aprovado para este período.' });
     }
-    const existing = await supabaseRequest<Record<string, any>[]>('billing_payments', {
-      query: {
-        select: 'id',
-        account_id: 'eq.' + user.accountId,
-        payment_type: 'eq.ACQUISITION',
-        status: 'eq.PENDING',
-        limit: '1',
-      },
-    });
-    if (existing.length) return res.status(409).json({ error: 'Já existe um comprovativo de aquisição em análise. Aguarde a revisão.' });
 
     const paymentId = createId('pay');
     const storagePath = user.accountId + '/' + paymentId + '.' + extension;
@@ -386,7 +420,9 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
           submitted_by_user_id: user.id,
           payment_type: 'ACQUISITION',
           payment_method: paymentMethod,
-          amount_kz: Number(account.acquisition_fee_kz),
+          amount_kz: amountKz,
+          period_start: periodStart,
+          period_end: periodEnd,
           status: 'PENDING',
           proof_storage_path: storagePath,
           customer_note: customerNote,
@@ -406,7 +442,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
       throw error;
     }
-    res.status(201).json({ success: true, paymentId, status: 'PENDING', amountKz: Number(account.acquisition_fee_kz) });
+    res.status(201).json({ success: true, paymentId, status: 'PENDING', paymentType, amountKz, periodStart, periodEnd });
   }));
 
 
