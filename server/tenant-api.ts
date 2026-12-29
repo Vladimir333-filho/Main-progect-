@@ -481,6 +481,19 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     }) : [];
     const ownerMap = new Map(owners.map((owner) => [String(owner.id), owner]));
     const accountIds = accounts.map((account) => String(account.id));
+    const memberships = accountIds.length ? await supabaseRequest<Record<string, any>[]>('account_stores', {
+      query: { select: 'account_id,store_id', account_id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const storeIds = [...new Set(memberships.map((item) => String(item.store_id)))];
+    const storeConfigs = storeIds.length ? await supabaseRequest<Record<string, any>[]>('store_config', {
+      query: { select: 'store_id,phone,location', store_id: 'in.(' + storeIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const contactByAccount = new Map<string, any>();
+    const configByStore = new Map(storeConfigs.map((config) => [String(config.store_id), config]));
+    for (const membership of memberships) {
+      const config = configByStore.get(String(membership.store_id));
+      if (config && !contactByAccount.has(String(membership.account_id))) contactByAccount.set(String(membership.account_id), config);
+    }
     const recentPayments = accountIds.length ? await supabaseRequest<Record<string, any>[]>('billing_payments', {
       query: { select: 'id,account_id,payment_type,amount_kz,status,period_start,period_end,created_at', account_id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')', order: 'created_at.desc', limit: '1000' },
     }) : [];
@@ -494,8 +507,8 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       return {
         accountId: String(account.id), companyName: String(account.name || ''),
         customerName: String(owner?.name || 'Responsável não identificado'),
-        email: String(owner?.email || ''), phone: String(account.owner_phone || ''),
-        address: String(account.owner_address || ''), accountStatus: String(account.status || ''),
+        email: String(owner?.email || ''), phone: String(account.owner_phone || contactByAccount.get(String(account.id))?.phone || ''),
+        address: String(account.owner_address || contactByAccount.get(String(account.id))?.location || ''), accountStatus: String(account.status || ''),
         ownerActive: Boolean(owner?.active), acquisitionPaymentStatus: String(account.acquisition_payment_status || ''),
         acquisitionFeeKz: Number(account.acquisition_fee_kz || 0), monthlyFeeKz: Number(account.monthly_fee_kz || 0),
         nextDueAt: account.next_due_at || null, activatedAt: account.activated_at || null,
@@ -536,7 +549,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const now = new Date().toISOString();
     await supabaseRequest('customer_accounts', {
       method: 'PATCH', query: { id: 'eq.' + accountId },
-      body: { status: 'CANCELLED', cancelled_at: now, cancellation_reason: reason, updated_at: now },
+      body: { status: 'CANCELLED', cancelled_at: now, cancelled_by_user_id: req.currentUser!.id, cancellation_reason: reason, updated_at: now },
       prefer: 'return=minimal',
     });
     await supabaseRequest('app_users', {
