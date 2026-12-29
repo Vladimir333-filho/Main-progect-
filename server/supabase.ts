@@ -80,6 +80,34 @@ export async function supabaseRequest<T>(
   return JSON.parse(raw) as T;
 }
 
+
+/** Uploads a private object using the server-only Supabase credential. */
+export async function uploadPrivateStorageObject(
+  bucket: string,
+  objectPath: string,
+  bytes: Uint8Array,
+  contentType: string
+): Promise<void> {
+  const { url, key } = getConfig();
+  const safeBucket = encodeURIComponent(bucket);
+  const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${url}/storage/v1/object/${safeBucket}/${safePath}`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': contentType,
+      'x-upsert': 'false',
+    },
+    body: bytes,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    const details = await response.text();
+    throw new SupabaseRequestError(response.status, details || 'Falha ao guardar comprovativo.');
+  }
+}
+
 export const dbColumns = {
   storeConfig: {
     conferenceDate: 'conference_date',
