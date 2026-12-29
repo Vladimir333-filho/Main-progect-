@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import {
   applyStockMovement,
   countUsers,
+  createAdditionalStore,
   clearAuthRateLimit,
   consumeAuthRateLimit,
   createAuthChallenge,
@@ -229,6 +230,24 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       token: createSessionToken(switchedUser),
       user: safeUser(switchedUser),
     });
+  }));
+
+  router.post('/api/account/stores', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const storeName = String(req.body?.name || '').trim();
+    if (storeName.length < 2 || storeName.length > 120) {
+      return res.status(400).json({ error: 'O nome da loja deve ter entre 2 e 120 caracteres.' });
+    }
+    const storeId = createId('store');
+    const result = await createAdditionalStore({
+      accountId: user.accountId,
+      storeId,
+      storeName,
+      storeSlug: `${createSlug(storeName)}-${storeId.slice(-8)}`,
+      ownerUserId: user.id,
+    });
+    await insertAuditLog(user.storeId, user.name, 'CRIAR LOJA NA CONTA', `Nova loja criada: ${storeName}.`);
+    res.status(201).json({ store: { id: result.store_id, name: storeName } });
   }));
 
   router.post('/api/users', asyncRoute(async (req, res) => {
