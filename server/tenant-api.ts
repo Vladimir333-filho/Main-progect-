@@ -418,7 +418,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
           id: paymentId,
           account_id: user.accountId,
           submitted_by_user_id: user.id,
-          payment_type: 'ACQUISITION',
+          payment_type: paymentType,
           payment_method: paymentMethod,
           amount_kz: amountKz,
           period_start: periodStart,
