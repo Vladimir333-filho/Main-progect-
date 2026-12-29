@@ -82,6 +82,34 @@ export async function supabaseRequest<T>(
 
 
 
+
+/** Creates a short-lived URL for an object in a private bucket. */
+export async function createPrivateStorageSignedUrl(
+  bucket: string,
+  objectPath: string,
+  expiresInSeconds = 120
+): Promise<string> {
+  const { url, key } = getConfig();
+  const safeBucket = encodeURIComponent(bucket);
+  const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${url}/storage/v1/object/sign/${safeBucket}/${safePath}`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ expiresIn: Math.max(30, Math.min(300, expiresInSeconds)) }),
+    cache: 'no-store',
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new SupabaseRequestError(response.status, raw || 'Falha ao gerar acesso temporário ao comprovativo.');
+  const parsed = raw ? JSON.parse(raw) as { signedURL?: string } : {};
+  if (!parsed.signedURL) throw new Error('O Supabase não devolveu o endereço temporário do comprovativo.');
+  if (/^https:\/\//i.test(parsed.signedURL)) return parsed.signedURL;
+  return `${url}/storage/v1${parsed.signedURL.startsWith('/') ? '' : '/'}${parsed.signedURL}`;
+}
+
 export async function deletePrivateStorageObject(bucket: string, objectPath: string): Promise<void> {
   const { url, key } = getConfig();
   const safeBucket = encodeURIComponent(bucket);
