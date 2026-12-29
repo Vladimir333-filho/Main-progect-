@@ -435,7 +435,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
           payment_id: paymentId,
           actor_user_id: user.id,
           event_type: 'SUBMITTED',
-          details: 'Comprovativo de aquisição submetido pelo responsável da conta.',
+          details: paymentType === 'ACQUISITION' ? 'Comprovativo de aquisição submetido pelo responsável da conta.' : 'Comprovativo de manutenção mensal submetido pelo responsável da conta.',
         },
       });
     } catch (error) {
