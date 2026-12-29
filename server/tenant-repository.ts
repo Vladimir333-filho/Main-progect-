@@ -562,6 +562,7 @@ export interface BillingOverview {
     acquisitionFeeKz: number;
     acquisitionPaymentStatus: 'PENDING' | 'PAID' | 'WAIVED';
     monthlyFeeKz: number;
+    activatedAt: string | null;
     nextDueAt: string | null;
     graceUntil: string | null;
   };
@@ -604,7 +605,7 @@ export async function getBillingOverview(accountId: string, userId: string): Pro
   const [accounts, instructions, payments] = await Promise.all([
     supabaseRequest<Record<string, any>[]>('customer_accounts', {
       query: {
-        select: 'id,name,owner_user_id,status,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,next_due_at,grace_until',
+        select: 'id,name,owner_user_id,status,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,activated_at,next_due_at,grace_until',
         id: filter(accountId),
         limit: '1',
       },
@@ -633,6 +634,7 @@ export async function getBillingOverview(accountId: string, userId: string): Pro
       acquisitionFeeKz: Number(account.acquisition_fee_kz),
       acquisitionPaymentStatus: account.acquisition_payment_status,
       monthlyFeeKz: Number(account.monthly_fee_kz),
+      activatedAt: account.activated_at || null,
       nextDueAt: account.next_due_at || null,
       graceUntil: account.grace_until || null,
     },
