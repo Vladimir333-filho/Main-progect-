@@ -13,6 +13,7 @@ import {
   findUserByEmail,
   findUserById,
   hasStoreAccess,
+  hasStoreAdminAccess,
   listAccessibleStores,
   getLatestAuthChallenge,
   getTenantSnapshot,
@@ -145,12 +146,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     next();
   });
 
-  const adminOnly = (req: TenantRequest, res: Response, next: NextFunction) => {
-    if (req.currentUser?.role !== 'ADMINISTRADOR') {
-      return res.status(403).json({ error: 'Operação exclusiva para Administradores.' });
+  const adminOnly = asyncRoute(async (req: TenantRequest, res: Response, next: NextFunction) => {
+    const user = req.currentUser;
+    if (!user || user.role !== 'ADMINISTRADOR' ||
+        !(await hasStoreAdminAccess(user.accountId, user.id, user.storeId))) {
+      return res.status(403).json({ error: 'Operação exclusiva para Administradores desta loja.' });
     }
     next();
-  };
+  });
 
   const audit = (req: TenantRequest, action: string, details: string) =>
     insertAuditLog(
