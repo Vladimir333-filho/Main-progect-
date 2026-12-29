@@ -11,6 +11,8 @@ import {
   deleteTenantUser,
   findUserByEmail,
   findUserById,
+  hasStoreAccess,
+  listAccessibleStores,
   getLatestAuthChallenge,
   getTenantSnapshot,
   insertAuditLog,
@@ -208,6 +210,25 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
 
   router.get('/api/auth/me', authenticate, asyncRoute(async (req, res) => {
     res.json({ user: safeUser(req.currentUser!) });
+  }));
+
+  router.get('/api/account/stores', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const stores = await listAccessibleStores(user.accountId, user.id);
+    res.json({ stores, activeStoreId: user.storeId });
+  }));
+
+  router.post('/api/auth/switch-store', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const requestedStoreId = String(req.body?.storeId || '').trim();
+    if (!requestedStoreId) return res.status(400).json({ error: 'Selecione uma loja válida.' });
+    const allowed = await hasStoreAccess(user.accountId, user.id, requestedStoreId);
+    if (!allowed) return res.status(403).json({ error: 'Não tem permissão para aceder a esta loja.' });
+    const switchedUser = { ...user, storeId: requestedStoreId };
+    res.json({
+      token: createSessionToken(switchedUser),
+      user: safeUser(switchedUser),
+    });
   }));
 
   router.post('/api/users', asyncRoute(async (req, res) => {
