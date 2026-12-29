@@ -586,6 +586,19 @@ export interface BillingOverview {
   }>;
 }
 
+export async function isAccountOwner(accountId: string, userId: string): Promise<boolean> {
+  if (!accountId || !userId) return false;
+  const rows = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+    query: {
+      select: 'id',
+      id: filter(accountId),
+      owner_user_id: filter(userId),
+      limit: '1',
+    },
+  });
+  return rows.length === 1;
+}
+
 export async function getBillingOverview(accountId: string, userId: string): Promise<BillingOverview> {
   if (!accountId || !userId) throw new Error('Conta de cliente inválida.');
   const [accounts, instructions, payments] = await Promise.all([
