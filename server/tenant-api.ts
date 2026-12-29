@@ -17,6 +17,7 @@ import {
   listAccessibleStores,
   getLatestAuthChallenge,
   getTenantSnapshot,
+  getBillingOverview,
   insertAuditLog,
   isAuthRateLimited,
   insertTenantRow,
@@ -220,6 +221,12 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const user = req.currentUser!;
     const stores = await listAccessibleStores(user.accountId, user.id);
     res.json({ stores, activeStoreId: user.storeId });
+  }));
+
+  router.get('/api/billing/overview', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const overview = await getBillingOverview(user.accountId, user.id);
+    res.json(overview);
   }));
 
   router.post('/api/auth/switch-store', authenticate, asyncRoute(async (req, res) => {
