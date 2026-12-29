@@ -81,6 +81,22 @@ export async function supabaseRequest<T>(
 }
 
 
+
+export async function deletePrivateStorageObject(bucket: string, objectPath: string): Promise<void> {
+  const { url, key } = getConfig();
+  const safeBucket = encodeURIComponent(bucket);
+  const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${url}/storage/v1/object/${safeBucket}/${safePath}`, {
+    method: 'DELETE',
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+    cache: 'no-store',
+  });
+  if (!response.ok && response.status !== 404) {
+    const details = await response.text();
+    throw new SupabaseRequestError(response.status, details || 'Falha ao remover comprovativo temporário.');
+  }
+}
+
 /** Uploads a private object using the server-only Supabase credential. */
 export async function uploadPrivateStorageObject(
   bucket: string,
