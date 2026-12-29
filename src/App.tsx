@@ -23,6 +23,7 @@ import { Reports } from './components/Reports';
 import { UsersModule } from './components/UsersModule';
 import { UserGuide } from './components/UserGuide';
 import { BillingModule } from './components/BillingModule';
+import { PlatformBillingModule } from './components/PlatformBillingModule';
 import { ToastContainer, ToastMessage } from './components/Toast';
 
 const TOKEN_STORAGE_KEY = 'estoque_pro_token';
@@ -416,6 +417,7 @@ export default function App() {
         isOpen={sidebarOpen}
         setIsOpen={setSidebarOpen}
         lowStockCount={lowStockCount}
+        isPlatformAdmin={currentUser.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com'}
       />
 
       <div className="flex-1 flex flex-col lg:pl-72 min-w-0">
@@ -518,8 +520,12 @@ export default function App() {
 
           {currentTab === 'guide' && <UserGuide />}
 
-          {currentTab === 'billing' && currentUser.role === 'ADMINISTRADOR' && (
+          {currentTab === 'billing' && currentUser.role === 'ADMINISTRADOR' && currentUser.isAccountOwner === true && (
             <BillingModule token={authToken} onNotify={notify} />
+          )}
+
+          {currentTab === 'platform-billing' && currentUser.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com' && (
+            <PlatformBillingModule token={authToken} onNotify={notify} />
           )}
         </main>
       </div>
