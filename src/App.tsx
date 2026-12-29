@@ -131,6 +131,9 @@ export default function App() {
         setAvailableStores(storesData.stores || []);
 
         setCurrentUser(meData.user);
+        if (String(meData.user.email || '').trim().toLowerCase() === 'vladimirolaurindo@outlook.com') {
+          setCurrentTab('platform-billing');
+        }
         setStoreConfig(data.config);
         setProducts(data.products);
         setCategories(data.categories);
@@ -171,7 +174,7 @@ export default function App() {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
     setAuthToken(token);
     setCurrentUser(user);
-    setCurrentTab('dashboard');
+    setCurrentTab(user.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com' ? 'platform-billing' : 'dashboard');
     setIsLoggedIn(true);
     await fetchData(token);
     notify('success', `Bem-vindo, ${user.name}!`);
@@ -384,6 +387,7 @@ export default function App() {
     await fetchData();
   };
 
+  const isPlatformAdmin = currentUser.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com';
   const lowStockCount = products.filter((p) => p.status === 'BAIXO' || p.status === 'FORA').length;
 
   if (loading) {
@@ -417,7 +421,7 @@ export default function App() {
         isOpen={sidebarOpen}
         setIsOpen={setSidebarOpen}
         lowStockCount={lowStockCount}
-        isPlatformAdmin={currentUser.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com'}
+        isPlatformAdmin={isPlatformAdmin}
       />
 
       <div className="flex-1 flex flex-col lg:pl-72 min-w-0">
@@ -436,7 +440,7 @@ export default function App() {
         />
 
         <main className="desktop-workspace flex-1 p-3 sm:p-6 md:p-8 2xl:p-10 max-w-[1600px] w-full mx-auto min-w-0">
-          {currentTab === 'dashboard' && (
+          {!isPlatformAdmin && currentTab === 'dashboard' && (
             <Dashboard
               products={products}
               movements={movements}
@@ -445,11 +449,11 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'config' && currentUser.role === 'ADMINISTRADOR' && (
+          {!isPlatformAdmin && currentTab === 'config' && currentUser.role === 'ADMINISTRADOR' && (
             <StoreConfig config={storeConfig} onSave={handleSaveConfig} />
           )}
 
-          {currentTab === 'inventory' && (
+          {!isPlatformAdmin && currentTab === 'inventory' && (
             <Inventory
               products={products}
               categories={categories}
@@ -463,7 +467,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'movements' && (
+          {!isPlatformAdmin && currentTab === 'movements' && (
             <Movements
               products={products}
               movements={movements}
@@ -474,7 +478,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'categories' && (
+          {!isPlatformAdmin && currentTab === 'categories' && (
             <Categories
               categories={categories}
               products={products}
@@ -486,7 +490,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'suppliers' && (
+          {!isPlatformAdmin && currentTab === 'suppliers' && (
             <Suppliers
               suppliers={suppliers}
               currentUser={currentUser}
@@ -497,7 +501,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'reports' && (
+          {!isPlatformAdmin && currentTab === 'reports' && (
             <Reports
               products={products}
               movements={movements}
@@ -507,7 +511,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'users' && currentUser.role === 'ADMINISTRADOR' && (
+          {!isPlatformAdmin && currentTab === 'users' && currentUser.role === 'ADMINISTRADOR' && (
             <UsersModule
               users={users}
               currentUser={currentUser}
@@ -518,9 +522,9 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'guide' && <UserGuide />}
+          {!isPlatformAdmin && currentTab === 'guide' && <UserGuide />}
 
-          {currentTab === 'billing' && currentUser.role === 'ADMINISTRADOR' && currentUser.isAccountOwner === true && (
+          {!isPlatformAdmin && currentTab === 'billing' && currentUser.role === 'ADMINISTRADOR' && currentUser.isAccountOwner === true && (
             <BillingModule token={authToken} onNotify={notify} />
           )}
 
