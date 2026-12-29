@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { findUserById, type TenantUser } from './tenant-repository.ts';
+import { findUserById, findUserByIdGlobal, hasStoreAccess, type TenantUser } from './tenant-repository.ts';
 
 let developmentSessionSecret: string | undefined;
 
@@ -55,9 +55,11 @@ export function verifySignedToken(token: string): Record<string, any> | null {
 export async function resolveSessionUser(token: string): Promise<TenantUser | null> {
   const decoded = verifySignedToken(token);
   if (!decoded) return null;
-  const user = await findUserById(String(decoded.storeId), String(decoded.id));
-  if (!user || !user.active) return null;
-  return user;
+  const user = await findUserByIdGlobal(String(decoded.id));
+  if (!user || !user.active || !user.accountId) return null;
+  const allowed = await hasStoreAccess(user.accountId, user.id, String(decoded.storeId));
+  if (!allowed) return null;
+  return { ...user, storeId: String(decoded.storeId) };
 }
 
 export function createPasswordResetToken(user: TenantUser): string {
