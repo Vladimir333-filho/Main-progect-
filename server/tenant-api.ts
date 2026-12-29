@@ -253,6 +253,9 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
 
   router.post('/api/account/stores', authenticate, adminOnly, asyncRoute(async (req, res) => {
     const user = req.currentUser!;
+    if (!(await isAccountOwner(user.accountId, user.id))) {
+      return res.status(403).json({ error: 'Apenas o responsável pela conta pode adicionar lojas.' });
+    }
     const storeName = String(req.body?.name || '').trim();
     if (storeName.length < 2 || storeName.length > 120) {
       return res.status(400).json({ error: 'O nome da loja deve ter entre 2 e 120 caracteres.' });
