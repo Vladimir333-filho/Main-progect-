@@ -158,6 +158,83 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     next();
   });
 
+
+  // One-time bootstrap for the initial global platform administrator.
+  router.post('/api/platform/bootstrap-admin', asyncRoute(async (req, res) => {
+    const expectedToken = String(process.env.PLATFORM_ADMIN_BOOTSTRAP_TOKEN || '');
+    const suppliedToken = String(req.body?.setupToken || '');
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const name = String(req.body?.name || '').trim();
+    const password = String(req.body?.password || '');
+    if (!expectedToken || !suppliedToken ||
+        Buffer.byteLength(expectedToken) !== Buffer.byteLength(suppliedToken) ||
+        !crypto.timingSafeEqual(Buffer.from(expectedToken), Buffer.from(suppliedToken))) {
+      return res.status(403).json({ error: 'Código de configuração inválido ou expirado.' });
+    }
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/).map((value) => value.trim().toLowerCase()).filter(Boolean);
+    if (!allowedEmails.includes(email) || email !== 'vladimirolaurindo@outlook.com') {
+      return res.status(403).json({ error: 'Este email não está autorizado para administração global.' });
+    }
+    if (name.length < 2 || name.length > 100) {
+      return res.status(400).json({ error: 'Introduza o nome do administrador (2 a 100 caracteres).' });
+    }
+    if (password.length < 12 || password.length > 200) {
+      return res.status(400).json({ error: 'A senha deve ter entre 12 e 200 caracteres.' });
+    }
+    const existing = await findUserByEmail(email);
+    if (existing) return res.status(409).json({ error: 'O acesso administrativo já existe. Utilize o login normal.' });
+    const stores = await supabaseRequest<Record<string, any>[]>('stores', {
+      query: { select: 'id,account_id', id: 'eq.store-default', limit: '1' },
+    });
+    const technicalStore = stores[0];
+    if (!technicalStore?.account_id) {
+      return res.status(503).json({ error: 'A loja técnica isenta não está disponível. O acesso não foi criado.' });
+    }
+    const userId = createId('usr');
+    await supabaseRequest('app_users', {
+      method: 'POST',
+      body: {
+        id: userId,
+        store_id: 'store-default',
+        account_id: String(technicalStore.account_id),
+        name,
+        email,
+        password_hash: hashSecret(password),
+        recovery_pin_hash: null,
+        role: 'ADMINISTRADOR',
+        active: true,
+        email_verified: true,
+        email_verification_attempts: 0,
+      },
+    });
+    try {
+      await supabaseRequest('account_store_memberships', {
+        method: 'POST',
+        body: {
+          account_id: String(technicalStore.account_id),
+          user_id: userId,
+          store_id: 'store-default',
+          role: 'ADMINISTRADOR',
+          active: true,
+        },
+      });
+    } catch (error) {
+      try {
+        await supabaseRequest('app_users', {
+          method: 'DELETE',
+          query: { id: 'eq.' + userId },
+        });
+      } catch { /* retain the original membership error */ }
+      throw error;
+    }
+    res.status(201).json({
+      success: true,
+      email,
+      message: 'Acesso de administração global criado. Entre agora com o email e a senha que acabou de definir.',
+    });
+  }));
+
   // Platform billing administration is an independent allowlist, never a store role.
   const platformAdminOnly = asyncRoute(async (req: TenantRequest, res: Response, next: NextFunction) => {
     const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
