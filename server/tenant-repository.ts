@@ -518,3 +518,20 @@ export async function listAccessibleStores(accountId: string, userId: string): P
   }));
   return stores.filter((store): store is { id: string; name: string; role: TenantUser['role'] } => Boolean(store));
 }
+
+
+export async function createAdditionalStore(input: {
+  accountId: string;
+  storeId: string;
+  storeName: string;
+  storeSlug: string;
+  ownerUserId: string;
+}): Promise<{ account_id: string; store_id: string }> {
+  return supabaseRpc('create_account_store', {
+    p_account_id: input.accountId,
+    p_store_id: input.storeId,
+    p_store_name: input.storeName,
+    p_store_slug: input.storeSlug,
+    p_owner_user_id: input.ownerUserId,
+  });
+}
