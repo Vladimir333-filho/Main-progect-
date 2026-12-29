@@ -553,3 +553,93 @@ export async function createAdditionalStore(input: {
     p_owner_user_id: input.ownerUserId,
   });
 }
+
+export interface BillingOverview {
+  account: {
+    id: string;
+    name: string;
+    status: 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
+    acquisitionFeeKz: number;
+    acquisitionPaymentStatus: 'PENDING' | 'PAID' | 'WAIVED';
+    monthlyFeeKz: number;
+    nextDueAt: string | null;
+    graceUntil: string | null;
+  };
+  paymentInstructions: {
+    bankName: string;
+    bankAccountNumber: string;
+    accountHolder: string;
+    expressPhone: string;
+  };
+  payments: Array<{
+    id: string;
+    paymentType: 'ACQUISITION' | 'MONTHLY';
+    paymentMethod: 'BANK_TRANSFER' | 'MULTICAIXA_EXPRESS';
+    amountKz: number;
+    periodStart: string | null;
+    periodEnd: string | null;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    customerNote: string;
+    adminNote: string;
+    createdAt: string;
+    reviewedAt: string | null;
+  }>;
+}
+
+export async function getBillingOverview(accountId: string): Promise<BillingOverview> {
+  if (!accountId) throw new Error('Conta de cliente inválida.');
+  const [accounts, instructions, payments] = await Promise.all([
+    supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: {
+        select: 'id,name,status,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,next_due_at,grace_until',
+        id: filter(accountId),
+        limit: '1',
+      },
+    }),
+    supabaseRequest<Record<string, any>[]>('billing_payment_instructions', {
+      query: { select: 'bank_name,bank_account_number,account_holder,express_phone', id: 'eq.default', limit: '1' },
+    }),
+    supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: {
+        select: 'id,payment_type,payment_method,amount_kz,period_start,period_end,status,customer_note,admin_note,created_at,reviewed_at',
+        account_id: filter(accountId),
+        order: 'created_at.desc',
+        limit: '100',
+      },
+    }),
+  ]);
+  const account = accounts[0];
+  const instruction = instructions[0];
+  if (!account || !instruction) throw new Error('Não foi possível carregar os dados de cobrança desta conta.');
+  return {
+    account: {
+      id: String(account.id),
+      name: String(account.name),
+      status: account.status,
+      acquisitionFeeKz: Number(account.acquisition_fee_kz),
+      acquisitionPaymentStatus: account.acquisition_payment_status,
+      monthlyFeeKz: Number(account.monthly_fee_kz),
+      nextDueAt: account.next_due_at || null,
+      graceUntil: account.grace_until || null,
+    },
+    paymentInstructions: {
+      bankName: String(instruction.bank_name),
+      bankAccountNumber: String(instruction.bank_account_number),
+      accountHolder: String(instruction.account_holder),
+      expressPhone: String(instruction.express_phone),
+    },
+    payments: payments.map((payment) => ({
+      id: String(payment.id),
+      paymentType: payment.payment_type,
+      paymentMethod: payment.payment_method,
+      amountKz: Number(payment.amount_kz),
+      periodStart: payment.period_start || null,
+      periodEnd: payment.period_end || null,
+      status: payment.status,
+      customerNote: String(payment.customer_note || ''),
+      adminNote: String(payment.admin_note || ''),
+      createdAt: String(payment.created_at),
+      reviewedAt: payment.reviewed_at || null,
+    })),
+  };
+}
