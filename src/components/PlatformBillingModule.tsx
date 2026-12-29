@@ -75,7 +75,7 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify, sectio
     }
   }, [status, token]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (section !== 'customers') void load(); }, [load, section]);
   const loadCustomers = useCallback(async () => {
     setCustomersLoading(true);
     try {
@@ -92,7 +92,7 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify, sectio
     }
   }, [token, onNotify]);
 
-  useEffect(() => { void loadCustomers(); }, [loadCustomers]);
+  useEffect(() => { if (section !== 'payments') void loadCustomers(); }, [loadCustomers, section]);
 
   const editCustomerContact = async (customer: Customer) => {
     const phone = window.prompt('Número de telefone do cliente:', customer.phone || '');
@@ -131,7 +131,7 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify, sectio
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Não foi possível cancelar a conta.');
       onNotify('success', 'Conta cancelada. Os dados foram preservados.');
-      await Promise.all([loadCustomers(), load()]);
+      await loadCustomers();
     } catch (err: any) {
       onNotify('error', err.message || 'Falha ao cancelar a conta.');
     } finally {
