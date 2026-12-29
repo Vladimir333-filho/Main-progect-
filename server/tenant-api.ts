@@ -446,7 +446,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const switchedUser = { ...user, storeId: requestedStoreId };
     res.json({
       token: createSessionToken(switchedUser),
-      user: safeUser(switchedUser),
+      user: safeUser(switchedUser, await isAccountOwner(switchedUser.accountId, switchedUser.id)),
     });
   }));
 
