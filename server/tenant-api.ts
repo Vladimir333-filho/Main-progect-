@@ -44,7 +44,7 @@ import {
   verifyPasswordResetToken,
   verifySecret,
 } from './auth-service.ts';
-import { deletePrivateStorageObject, supabaseRequest, supabaseRpc, uploadPrivateStorageObject } from './supabase.ts';
+import { createPrivateStorageSignedUrl, deletePrivateStorageObject, supabaseRequest, supabaseRpc, uploadPrivateStorageObject } from './supabase.ts';
 
 type TenantRequest = Request & { currentUser?: TenantUser };
 type MailSender = (params: {
@@ -347,6 +347,32 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       throw error;
     }
     res.status(201).json({ success: true, paymentId, status: 'PENDING', amountKz: Number(account.acquisition_fee_kz) });
+  }));
+
+
+  router.get('/api/billing/payments/:id/proof', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const payments = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: {
+        select: 'id,account_id,proof_storage_path',
+        id: 'eq.' + String(req.params.id),
+        limit: '1',
+      },
+    });
+    const payment = payments[0];
+    if (!payment || !payment.proof_storage_path) {
+      return res.status(404).json({ error: 'Comprovativo não encontrado.' });
+    }
+    const isOwner = String(payment.account_id) === user.accountId &&
+      await isAccountOwner(user.accountId, user.id);
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+    const isPlatformAdmin = allowedEmails.includes(String(user.email || '').trim().toLowerCase());
+    if (!isOwner && !isPlatformAdmin) {
+      return res.status(403).json({ error: 'Não tem permissão para consultar este comprovativo.' });
+    }
+    const signedUrl = await createPrivateStorageSignedUrl('billing-proofs', String(payment.proof_storage_path), 120);
+    res.json({ signedUrl, expiresInSeconds: 120 });
   }));
 
   router.get('/api/platform/billing/payments', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
