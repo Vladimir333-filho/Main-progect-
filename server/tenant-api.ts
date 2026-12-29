@@ -44,7 +44,7 @@ import {
   verifyPasswordResetToken,
   verifySecret,
 } from './auth-service.ts';
-import { supabaseRequest } from './supabase.ts';
+import { supabaseRequest, supabaseRpc } from './supabase.ts';
 
 type TenantRequest = Request & { currentUser?: TenantUser };
 type MailSender = (params: {
@@ -158,6 +158,19 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     next();
   });
 
+  // Platform billing administration is an independent allowlist, never a store role.
+  const platformAdminOnly = asyncRoute(async (req: TenantRequest, res: Response, next: NextFunction) => {
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/)
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean);
+    const authenticatedEmail = String(req.currentUser?.email || '').trim().toLowerCase();
+    if (!authenticatedEmail || !allowedEmails.includes(authenticatedEmail)) {
+      return res.status(403).json({ error: 'Acesso reservado à administração global da plataforma.' });
+    }
+    next();
+  });
+
   const audit = (req: TenantRequest, action: string, details: string) =>
     insertAuditLog(
       req.currentUser!.storeId,
@@ -236,6 +249,68 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       }
       next(error);
     }
+  }));
+
+  router.get('/api/platform/billing/payments', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const requestedStatus = String(req.query.status || 'PENDING').toUpperCase();
+    if (!['PENDING', 'APPROVED', 'REJECTED', 'ALL'].includes(requestedStatus)) {
+      return res.status(400).json({ error: 'Filtro de estado inválido.' });
+    }
+    const payments = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: {
+        select: 'id,account_id,submitted_by_user_id,payment_type,payment_method,amount_kz,period_start,period_end,status,customer_note,admin_note,created_at,reviewed_at,proof_storage_path',
+        ...(requestedStatus === 'ALL' ? {} : { status: 'eq.' + requestedStatus }),
+        order: 'created_at.desc',
+        limit: '200',
+      },
+    });
+    const accountIds = [...new Set(payments.map((payment) => String(payment.account_id)))];
+    const accounts = accountIds.length
+      ? await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+          query: { select: 'id,name,status', id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+        })
+      : [];
+    const accountNames = new Map(accounts.map((account) => [String(account.id), String(account.name)]));
+    res.json({
+      payments: payments.map((payment) => ({
+        id: String(payment.id),
+        accountId: String(payment.account_id),
+        accountName: accountNames.get(String(payment.account_id)) || 'Conta sem nome',
+        submittedByUserId: String(payment.submitted_by_user_id),
+        paymentType: payment.payment_type,
+        paymentMethod: payment.payment_method,
+        amountKz: Number(payment.amount_kz),
+        periodStart: payment.period_start || null,
+        periodEnd: payment.period_end || null,
+        status: payment.status,
+        customerNote: String(payment.customer_note || ''),
+        adminNote: String(payment.admin_note || ''),
+        createdAt: String(payment.created_at),
+        reviewedAt: payment.reviewed_at || null,
+        proofAvailable: Boolean(payment.proof_storage_path),
+      })),
+    });
+  }));
+
+  router.post('/api/platform/billing/payments/:id/review', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const decision = String(req.body?.decision || '').toUpperCase();
+    const note = String(req.body?.note || '').trim();
+    if (!['APPROVED', 'REJECTED'].includes(decision)) {
+      return res.status(400).json({ error: 'Escolha aprovar ou rejeitar o pagamento.' });
+    }
+    if (decision === 'REJECTED' && note.length < 3) {
+      return res.status(400).json({ error: 'Indique o motivo da rejeição.' });
+    }
+    if (note.length > 1000) {
+      return res.status(400).json({ error: 'A nota não pode ultrapassar 1000 caracteres.' });
+    }
+    const result = await supabaseRpc<Record<string, any>>('platform_review_billing_payment', {
+      p_payment_id: String(req.params.id),
+      p_actor_user_id: req.currentUser!.id,
+      p_decision: decision,
+      p_admin_note: note,
+    });
+    res.json({ success: true, payment: result });
   }));
 
   router.post('/api/auth/switch-store', authenticate, asyncRoute(async (req, res) => {
