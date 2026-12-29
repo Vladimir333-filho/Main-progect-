@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle, FileText } from 'lucide-react';
 
 type Payment = {
   id: string;
@@ -54,6 +54,21 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
   }, [status, token]);
 
   useEffect(() => { void load(); }, [load]);
+
+
+  const openProof = async (payment: Payment) => {
+    try {
+      const response = await fetch('/api/billing/payments/' + encodeURIComponent(payment.id) + '/proof', {
+        headers: { Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível abrir o comprovativo.');
+      window.open(result.signedUrl, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      onNotify('error', err.message || 'Falha ao abrir o comprovativo.');
+    }
+  };
 
   const review = async (payment: Payment, decision: 'APPROVED' | 'REJECTED') => {
     const note = String(notes[payment.id] || '').trim();
@@ -125,7 +140,10 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
                 </div>
               </div>
               {payment.customerNote && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Nota do cliente: {payment.customerNote}</p>}
-              <p className="mt-3 text-xs text-slate-500">{payment.proofAvailable ? 'Comprovativo registado; visualização segura será disponibilizada na etapa de anexos.' : 'Sem comprovativo anexado.'}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <p className="text-xs text-slate-500">{payment.proofAvailable ? 'Comprovativo guardado em armazenamento privado.' : 'Sem comprovativo anexado.'}</p>
+                {payment.proofAvailable && <button onClick={() => void openProof(payment)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700"><FileText className="h-4 w-4" /> Ver comprovativo</button>}
+              </div>
               {payment.status === 'PENDING' && (
                 <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
                   <label className="block text-sm font-medium text-slate-700">
