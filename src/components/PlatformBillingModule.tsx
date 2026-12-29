@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle, FileText } from 'lucide-react';
+import { CheckCircle2, Clock3, RefreshCw, ShieldCheck, XCircle, FileText, Search, Ban, Users } from 'lucide-react';
 
 type Payment = {
   id: string;
@@ -18,6 +18,23 @@ type Payment = {
   proofAvailable: boolean;
 };
 
+type Customer = {
+  accountId: string;
+  companyName: string;
+  customerName: string;
+  email: string;
+  phone: string;
+  address: string;
+  accountStatus: string;
+  acquisitionPaymentStatus: string;
+  acquisitionFeeKz: number;
+  monthlyFeeKz: number;
+  nextDueAt: string | null;
+  cancelledAt: string | null;
+  cancellationReason: string;
+  payments: { id: string; type: string; amountKz: number; status: string; periodStart: string | null; periodEnd: string | null; createdAt: string }[];
+};
+
 interface Props {
   token: string;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -29,6 +46,10 @@ const money = (value: number) => new Intl.NumberFormat('pt-AO', {
 
 export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [cancelBusyId, setCancelBusyId] = useState('');
   const [status, setStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'>('PENDING');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -54,6 +75,50 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
   }, [status, token]);
 
   useEffect(() => { void load(); }, [load]);
+  const loadCustomers = useCallback(async () => {
+    setCustomersLoading(true);
+    try {
+      const response = await fetch('/api/platform/billing/customers', {
+        headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os clientes.');
+      setCustomers(result.customers || []);
+    } catch (err: any) {
+      onNotify('error', err.message || 'Falha ao carregar a lista de clientes.');
+    } finally {
+      setCustomersLoading(false);
+    }
+  }, [token, onNotify]);
+
+  useEffect(() => { void loadCustomers(); }, [loadCustomers]);
+
+  const cancelCustomer = async (customer: Customer) => {
+    const reason = window.prompt('Indique o motivo do cancelamento por falta de pagamento:');
+    if (reason === null) return;
+    if (reason.trim().length < 5) {
+      onNotify('error', 'O motivo deve ter pelo menos 5 caracteres.');
+      return;
+    }
+    setCancelBusyId(customer.accountId);
+    try {
+      const response = await fetch('/api/platform/billing/customers/' + encodeURIComponent(customer.accountId) + '/cancel', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível cancelar a conta.');
+      onNotify('success', 'Conta cancelada. Os dados foram preservados.');
+      await Promise.all([loadCustomers(), load()]);
+    } catch (err: any) {
+      onNotify('error', err.message || 'Falha ao cancelar a conta.');
+    } finally {
+      setCancelBusyId('');
+    }
+  };
+
+
 
 
   const openProof = async (payment: Payment) => {
@@ -161,6 +226,61 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
           ))}
         </div>
       )}
+
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><Users className="h-4 w-4" /> Gestão de clientes</div>
+            <h2 className="mt-1 text-xl font-bold text-slate-900">Clientes registados</h2>
+            <p className="mt-1 text-sm text-slate-500">Dados de contacto, situação da conta e histórico recente de pagamentos.</p>
+          </div>
+          <button onClick={() => void loadCustomers()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700"><RefreshCw className="h-4 w-4" /> Actualizar clientes</button>
+        </header>
+        <label className="relative block">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+          <input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Pesquisar por empresa, nome, email ou telefone..." className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm" />
+        </label>
+        {customersLoading ? (
+          <div className="py-8 text-center text-sm text-slate-500"><RefreshCw className="mr-2 inline h-4 w-4 animate-spin" /> A carregar clientes...</div>
+        ) : customers.filter((customer) => [customer.companyName, customer.customerName, customer.email, customer.phone, customer.address].join(' ').toLowerCase().includes(customerSearch.trim().toLowerCase())).length === 0 ? (
+          <div className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Nenhum cliente encontrado.</div>
+        ) : (
+          <div className="space-y-3">
+            {customers.filter((customer) => [customer.companyName, customer.customerName, customer.email, customer.phone, customer.address].join(' ').toLowerCase().includes(customerSearch.trim().toLowerCase())).map((customer) => (
+              <article key={customer.accountId} className="rounded-xl border border-slate-200 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-slate-900">{customer.companyName}</h3>
+                    <p className="mt-1 text-sm text-slate-700">{customer.customerName}</p>
+                    <p className="text-sm text-slate-500">{customer.email || 'Email não disponível'} · {customer.phone || 'Telefone não informado'}</p>
+                    <p className="mt-1 text-sm text-slate-500">{customer.address || 'Endereço não informado'}</p>
+                  </div>
+                  <div className="text-right">
+                    <span className={'inline-flex rounded-full px-2.5 py-1 text-xs font-bold ' + (customer.accountStatus === 'CANCELLED' ? 'bg-rose-100 text-rose-700' : customer.acquisitionPaymentStatus === 'PAID' || customer.acquisitionPaymentStatus === 'WAIVED' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800')}>
+                      {customer.accountStatus === 'CANCELLED' ? 'Cancelada' : customer.acquisitionPaymentStatus === 'PAID' || customer.acquisitionPaymentStatus === 'WAIVED' ? 'Aquisição regularizada' : 'Aquisição por pagar'}
+                    </span>
+                    <p className="mt-2 text-xs text-slate-500">Manutenção: {money(customer.monthlyFeeKz)} / 30 dias</p>
+                    <p className="text-xs text-slate-500">Vencimento: {customer.nextDueAt || 'Ainda não definido'}</p>
+                  </div>
+                </div>
+                {customer.payments.length > 0 && (
+                  <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Pagamentos recentes</p>
+                    {customer.payments.map((payment) => <p key={payment.id} className="mt-1 text-xs text-slate-600">{payment.type === 'ACQUISITION' ? 'Aquisição' : 'Manutenção'} · {money(payment.amountKz)} · {payment.status === 'APPROVED' ? 'Aprovado' : payment.status === 'REJECTED' ? 'Rejeitado' : 'Em análise'} {payment.periodStart ? '· ' + payment.periodStart + ' a ' + payment.periodEnd : ''}</p>)}
+                  </div>
+                )}
+                {customer.accountStatus === 'CANCELLED' ? (
+                  <p className="mt-3 text-xs text-rose-700">Cancelada em {customer.cancelledAt ? new Date(customer.cancelledAt).toLocaleString('pt-AO') : '—'} · {customer.cancellationReason}</p>
+                ) : (
+                  <div className="mt-3 flex justify-end border-t border-slate-100 pt-3">
+                    <button disabled={cancelBusyId === customer.accountId} onClick={() => void cancelCustomer(customer)} className="inline-flex items-center gap-2 rounded-xl border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-700 disabled:opacity-50"><Ban className="h-4 w-4" /> {cancelBusyId === customer.accountId ? 'A cancelar...' : 'Cancelar conta por falta de pagamento'}</button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 };
