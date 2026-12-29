@@ -40,6 +40,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [storeName, setStoreName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryPin, setRecoveryPin] = useState('');
@@ -176,6 +178,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           storeName,
           name,
           email,
+          phone,
+          address,
           password,
           recoveryPin: recoveryPin.trim(),
           role: 'ADMINISTRADOR',
@@ -609,6 +613,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Número de telefone</label>
+                    <input type="tel" required maxLength={24} placeholder="+244 9XX XXX XXX" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Endereço completo</label>
+                    <input type="text" required minLength={5} maxLength={250} placeholder="Rua, bairro, município e província" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
