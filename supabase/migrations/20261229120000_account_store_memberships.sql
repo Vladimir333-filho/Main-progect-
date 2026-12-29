@@ -30,7 +30,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $
+as $$
 begin
   if new.account_id is not null and new.store_id is not null then
     insert into public.account_store_memberships(account_id, user_id, store_id, role, active)
@@ -40,7 +40,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists trg_sync_new_user_store_membership on public.app_users;
 create trigger trg_sync_new_user_store_membership
