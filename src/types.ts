@@ -105,3 +105,9 @@ export interface BootstrapInfo {
   currency: string;
   emailConfigured?: boolean;
 }
+
+export interface AccountStore {
+  id: string;
+  name: string;
+  role: 'ADMINISTRADOR' | 'OPERADOR';
+}
