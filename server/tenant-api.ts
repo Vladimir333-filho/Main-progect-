@@ -19,6 +19,7 @@ import {
   getTenantSnapshot,
   getBillingOverview,
   insertAuditLog,
+  isAccountOwner,
   isAuthRateLimited,
   insertTenantRow,
   listTenantRows,
@@ -53,7 +54,7 @@ type MailSender = (params: {
   html: string;
 }) => Promise<{ sent: boolean; error?: string }>;
 
-function safeUser(user: TenantUser) {
+function safeUser(user: TenantUser, accountOwner = false) {
   return {
     id: user.id,
     storeId: user.storeId,
@@ -63,6 +64,7 @@ function safeUser(user: TenantUser) {
     role: user.role,
     active: user.active,
     emailVerified: user.emailVerified,
+    isAccountOwner: accountOwner,
   };
 }
 
@@ -210,11 +212,11 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         error: 'O seu email ainda não foi confirmado. Introduza o código enviado para o seu email.',
       });
     }
-    res.json({ token: createSessionToken(user), user: safeUser(user) });
+    res.json({ token: createSessionToken(user), user: safeUser(user, await isAccountOwner(user.accountId, user.id)) });
   }));
 
   router.get('/api/auth/me', authenticate, asyncRoute(async (req, res) => {
-    res.json({ user: safeUser(req.currentUser!) });
+    res.json({ user: safeUser(req.currentUser!, await isAccountOwner(req.currentUser!.accountId, req.currentUser!.id)) });
   }));
 
   router.get('/api/account/stores', authenticate, asyncRoute(async (req, res) => {
