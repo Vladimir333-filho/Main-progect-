@@ -471,6 +471,81 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     res.json({ signedUrl, expiresInSeconds: 120 });
   }));
 
+  router.get('/api/platform/billing/customers', authenticate, platformAdminOnly, asyncRoute(async (_req, res) => {
+    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: { select: 'id,name,owner_user_id,status,acquisition_payment_status,acquisition_fee_kz,monthly_fee_kz,next_due_at,activated_at,owner_phone,owner_address,cancelled_at,cancellation_reason,created_at', id: 'neq.acct-store-default', order: 'created_at.desc', limit: '500' },
+    });
+    const ownerIds = [...new Set(accounts.map((account) => String(account.owner_user_id || '')).filter(Boolean))];
+    const owners = ownerIds.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
+      query: { select: 'id,name,email,active', id: 'in.(' + ownerIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const ownerMap = new Map(owners.map((owner) => [String(owner.id), owner]));
+    const accountIds = accounts.map((account) => String(account.id));
+    const recentPayments = accountIds.length ? await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: { select: 'id,account_id,payment_type,amount_kz,status,period_start,period_end,created_at', account_id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')', order: 'created_at.desc', limit: '1000' },
+    }) : [];
+    const paymentsByAccount = new Map<string, any[]>();
+    for (const payment of recentPayments) {
+      const key = String(payment.account_id);
+      paymentsByAccount.set(key, [...(paymentsByAccount.get(key) || []), payment]);
+    }
+    res.json({ customers: accounts.map((account) => {
+      const owner = ownerMap.get(String(account.owner_user_id || ''));
+      return {
+        accountId: String(account.id), companyName: String(account.name || ''),
+        customerName: String(owner?.name || 'Responsável não identificado'),
+        email: String(owner?.email || ''), phone: String(account.owner_phone || ''),
+        address: String(account.owner_address || ''), accountStatus: String(account.status || ''),
+        ownerActive: Boolean(owner?.active), acquisitionPaymentStatus: String(account.acquisition_payment_status || ''),
+        acquisitionFeeKz: Number(account.acquisition_fee_kz || 0), monthlyFeeKz: Number(account.monthly_fee_kz || 0),
+        nextDueAt: account.next_due_at || null, activatedAt: account.activated_at || null,
+        cancelledAt: account.cancelled_at || null, cancellationReason: String(account.cancellation_reason || ''),
+        payments: (paymentsByAccount.get(String(account.id)) || []).slice(0, 5).map((payment) => ({
+          id: String(payment.id), type: String(payment.payment_type), amountKz: Number(payment.amount_kz),
+          status: String(payment.status), periodStart: payment.period_start || null,
+          periodEnd: payment.period_end || null, createdAt: String(payment.created_at),
+        })),
+      };
+    }) });
+  }));
+
+  router.post('/api/platform/billing/customers/:id/cancel', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const accountId = String(req.params.id || '');
+    const reason = String(req.body?.reason || '').trim();
+    if (accountId === 'acct-store-default') return res.status(400).json({ error: 'A conta técnica da plataforma não pode ser cancelada.' });
+    if (reason.length < 5 || reason.length > 500) return res.status(400).json({ error: 'Indique o motivo do cancelamento (5 a 500 caracteres).' });
+    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: { select: 'id,status,acquisition_payment_status,next_due_at', id: 'eq.' + accountId, limit: '1' },
+    });
+    const account = accounts[0];
+    if (!account) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
+    if (account.status === 'CANCELLED') return res.status(409).json({ error: 'Esta conta já está cancelada.' });
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    let unpaid = account.acquisition_payment_status !== 'PAID' && account.acquisition_payment_status !== 'WAIVED';
+    if (!unpaid && account.next_due_at && String(account.next_due_at).slice(0, 10) <= today) {
+      const approved = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        query: { select: 'id', account_id: 'eq.' + accountId, payment_type: 'eq.MONTHLY', period_start: 'eq.' + String(account.next_due_at).slice(0, 10), status: 'eq.APPROVED', limit: '1' },
+      });
+      unpaid = approved.length === 0;
+    }
+    if (!unpaid) return res.status(409).json({ error: 'O cancelamento por falta de pagamento só é permitido quando existe uma cobrança vencida e não regularizada.' });
+    const pending = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: { select: 'id', account_id: 'eq.' + accountId, status: 'eq.PENDING', limit: '1' },
+    });
+    if (pending.length) return res.status(409).json({ error: 'Existe um comprovativo em análise. Reveja o pagamento antes de cancelar a conta.' });
+    const now = new Date().toISOString();
+    await supabaseRequest('customer_accounts', {
+      method: 'PATCH', query: { id: 'eq.' + accountId },
+      body: { status: 'CANCELLED', cancelled_at: now, cancellation_reason: reason, updated_at: now },
+      prefer: 'return=minimal',
+    });
+    await supabaseRequest('app_users', {
+      method: 'PATCH', query: { account_id: 'eq.' + accountId },
+      body: { active: false }, prefer: 'return=minimal',
+    });
+    res.json({ success: true, accountId, status: 'CANCELLED', message: 'Conta cancelada. Os dados e o histórico foram preservados.' });
+  }));
+
   router.get('/api/platform/billing/payments', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
     const requestedStatus = String(req.query.status || 'PENDING').toUpperCase();
     if (!['PENDING', 'APPROVED', 'REJECTED', 'ALL'].includes(requestedStatus)) {
@@ -568,7 +643,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.post('/api/users', asyncRoute(async (req, res) => {
-    const { name, email, password, recoveryPin, storeName } = req.body || {};
+    const { name, email, password, recoveryPin, storeName, phone, address } = req.body || {};
     if (!name || !email || !password || String(password).length < 8) {
       return res.status(400).json({ error: 'Nome, email e senha (mín. 8 caracteres) são obrigatórios.' });
     }
@@ -585,6 +660,8 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       if (!recoveryPin || String(recoveryPin).trim().length < 8) {
         return res.status(400).json({ error: 'Defina um PIN de recuperação com pelo menos 8 caracteres.' });
       }
+      if (!phone || !/^\+?[0-9\s().-]{6,24}$/.test(String(phone).trim())) return res.status(400).json({ error: 'Introduza um número de telefone válido para contacto.' });
+      if (!address || String(address).trim().length < 5 || String(address).trim().length > 250) return res.status(400).json({ error: 'Introduza o endereço completo (5 a 250 caracteres).' });
       const code = generateSixDigitCode();
       const shouldVerify = emailConfigured();
       const user: TenantUser = {
@@ -612,6 +689,12 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         emailVerified: !shouldVerify,
         emailVerificationCodeHash: shouldVerify ? hashSecret(code) : null,
         emailVerificationExpires: shouldVerify ? Date.now() + 15 * 60 * 1000 : null,
+      });
+      await supabaseRequest('customer_accounts', {
+        method: 'PATCH',
+        query: { id: 'eq.' + user.accountId },
+        body: { owner_phone: String(phone).trim(), owner_address: String(address).trim() },
+        prefer: 'return=minimal',
       });
       if (shouldVerify) {
         await createAuthChallenge({
