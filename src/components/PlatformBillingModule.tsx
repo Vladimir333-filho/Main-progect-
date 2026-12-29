@@ -37,6 +37,7 @@ type Customer = {
 
 interface Props {
   token: string;
+  section?: 'customers' | 'payments';
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -44,7 +45,7 @@ const money = (value: number) => new Intl.NumberFormat('pt-AO', {
   style: 'currency', currency: 'AOA', maximumFractionDigits: 0,
 }).format(value);
 
-export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
+export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify, section = 'payments' }) => {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerSearch, setCustomerSearch] = useState('');
@@ -181,6 +182,8 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
 
   return (
     <div className="space-y-6">
+      {section !== 'customers' && (
+        <>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><ShieldCheck className="h-4 w-4" /> Administração global</div>
@@ -247,6 +250,10 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
         </div>
       )}
 
+        </>
+      )}
+
+      {section !== 'payments' && (
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -302,6 +309,7 @@ export const PlatformBillingModule: React.FC<Props> = ({ token, onNotify }) => {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 };
