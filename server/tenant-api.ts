@@ -208,26 +208,9 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         email_verification_attempts: 0,
       },
     });
-    try {
-      await supabaseRequest('account_store_memberships', {
-        method: 'POST',
-        body: {
-          account_id: String(technicalStore.account_id),
-          user_id: userId,
-          store_id: 'store-default',
-          role: 'ADMINISTRADOR',
-          active: true,
-        },
-      });
-    } catch (error) {
-      try {
-        await supabaseRequest('app_users', {
-          method: 'DELETE',
-          query: { id: 'eq.' + userId },
-        });
-      } catch { /* retain the original membership error */ }
-      throw error;
-    }
+    // The database trigger trg_sync_new_user_store_membership creates the
+    // matching membership atomically when app_users is inserted. Do not insert
+    // a second membership here, or the unique constraint will reject setup.
     res.status(201).json({
       success: true,
       email,
