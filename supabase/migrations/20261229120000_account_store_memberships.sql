@@ -86,6 +86,9 @@ for each row execute function public.grant_account_owner_store_access();
 alter table public.account_store_memberships enable row level security;
 revoke all on public.account_store_memberships from public, anon, authenticated;
 grant all on public.account_store_memberships to service_role;
+-- Identity columns use a separate sequence; the service role needs explicit
+-- sequence privileges on projects where new-object grants are restricted.
+grant usage, select on sequence public.account_store_memberships_id_seq to service_role;
 
 comment on table public.account_store_memberships is
   'Permissões por utilizador e loja dentro da conta do cliente; acesso apenas através da API server-side.';
