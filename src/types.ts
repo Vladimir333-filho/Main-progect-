@@ -82,6 +82,8 @@ export interface AuditLog {
 
 export interface AppUser {
   id: string;
+  storeId?: string;
+  accountId?: string;
   name: string;
   email: string;
   role: 'ADMINISTRADOR' | 'OPERADOR';
