@@ -646,7 +646,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.get('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
-    const conversationId = String(conversationId || '');
+    const conversationId = String(req.params.id || '');
     if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
     const user = req.currentUser!;
     const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
@@ -679,7 +679,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.post('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
-    const conversationId = String(conversationId || '');
+    const conversationId = String(req.params.id || '');
     if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
     const user = req.currentUser!;
     const body = String(req.body?.body || '').trim();
@@ -710,7 +710,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.patch('/api/support/conversations/:id/status', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
-    const conversationId = String(conversationId || '');
+    const conversationId = String(req.params.id || '');
     if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
     const status = String(req.body?.status || '').toUpperCase();
     if (!['OPEN', 'CLOSED'].includes(status)) return res.status(400).json({ error: 'Estado de conversa inválido.' });
