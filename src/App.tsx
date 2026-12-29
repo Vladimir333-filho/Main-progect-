@@ -105,7 +105,7 @@ export default function App() {
 
       try {
         const headers = { Authorization: `Bearer ${token}` };
-        const [meRes, storeRes] = await Promise.all([
+        const [meRes, storeRes, storesRes] = await Promise.all([
           fetch('/api/auth/me', { headers }),
           fetch('/api/store', { headers }),
           fetch('/api/account/stores', { headers }),
