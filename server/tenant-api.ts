@@ -501,11 +501,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.get('/api/store', authenticate, asyncRoute(async (req, res) => {
-    const snapshot = await getTenantSnapshot(req.currentUser!.storeId);
+    const user = req.currentUser!;
+    const snapshot = await getTenantSnapshot(user.storeId);
+    const canManageStore = user.role === 'ADMINISTRADOR' &&
+      await hasStoreAdminAccess(user.accountId, user.id, user.storeId);
     res.json({
       ...snapshot,
-      auditLogs: req.currentUser!.role === 'ADMINISTRADOR' ? snapshot.auditLogs : [],
-      users: req.currentUser!.role === 'ADMINISTRADOR' ? snapshot.users.map(safeUser) : [],
+      auditLogs: canManageStore ? snapshot.auditLogs : [],
+      users: canManageStore ? snapshot.users.map(safeUser) : [],
     });
   }));
 
