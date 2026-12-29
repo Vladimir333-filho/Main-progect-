@@ -32,7 +32,10 @@ insert into public.customer_accounts (
 )
 select
   'acct-' || s.id,
-  s.name,
+  case
+    when s.id = 'store-default' then 'Loja técnica (não facturável)'
+    else s.name
+  end,
   (
     select u.id
     from public.app_users u
@@ -43,7 +46,7 @@ select
   'ACTIVE',
   'WAIVED',
   8900,
-  3000
+  case when s.id = 'store-default' then 0 else 3000 end
 from public.stores s
 on conflict (id) do nothing;
 
@@ -84,7 +87,17 @@ begin
       foreign key (account_id) references public.customer_accounts(id)
       on delete restrict;
   end if;
-end $$;
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'customer_accounts_owner_user_id_fkey'
+      and conrelid = 'public.customer_accounts'::regclass
+  ) then
+    alter table public.customer_accounts
+      add constraint customer_accounts_owner_user_id_fkey
+      foreign key (owner_user_id) references public.app_users(id)
+      on delete restrict;
+  end if;
+end $;
 
 create index if not exists stores_account_id_idx
   on public.stores(account_id);
@@ -170,12 +183,7 @@ values (
   'Vladimiro Suzana Laurindo',
   '931059636'
 )
-on conflict (id) do update set
-  bank_name = excluded.bank_name,
-  bank_account_number = excluded.bank_account_number,
-  account_holder = excluded.account_holder,
-  express_phone = excluded.express_phone,
-  updated_at = now();
+on conflict (id) do nothing;
 
 -- Private bucket. Uploads/downloads are mediated by the server using its secret key;
 -- never expose payment proofs through a public URL.
