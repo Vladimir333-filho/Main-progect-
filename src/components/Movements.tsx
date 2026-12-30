@@ -41,6 +41,7 @@ export const Movements: React.FC<MovementsProps> = ({
   const [subType, setSubType] = useState('Compra de mercadorias');
   const [productId, setProductId] = useState(products[0]?.id || '');
   const [quantity, setQuantity] = useState(1);
+  const [entryUnitCost, setEntryUnitCost] = useState(Number(products[0]?.costPrice || 0));
   const [transactionUnit, setTransactionUnit] = useState('');
   const [observation, setObservation] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -58,13 +59,16 @@ export const Movements: React.FC<MovementsProps> = ({
   }, [products, productId]);
 
   const selectedProduct = products.find((p) => p.id === productId);
+  useEffect(() => {
+    if (selectedProduct) setEntryUnitCost(Number(selectedProduct.costPrice) || 0);
+  }, [selectedProduct?.id]);
   const availableUnits: ProductUnitOption[] = selectedProduct
     ? [{ name: selectedProduct.unit, factor: 1 }, ...((type === 'ENTRADA' ? selectedProduct.purchaseUnits : selectedProduct.saleUnits) || [])]
     : [];
   const selectedUnit = availableUnits.find((item) => item.name === transactionUnit) || availableUnits[0];
   const stockQuantity = quantity * (selectedUnit?.factor || 1);
   const transactionPrice = selectedProduct
-    ? (type === 'ENTRADA' ? selectedProduct.costPrice : selectedProduct.sellingPrice) * (selectedUnit?.factor || 1)
+    ? (type === 'ENTRADA' ? entryUnitCost : selectedProduct.sellingPrice) * (selectedUnit?.factor || 1)
     : 0;
 
   const entrySubTypes = [
@@ -268,6 +272,24 @@ export const Movements: React.FC<MovementsProps> = ({
                 )}
               </select>
             </div>
+
+            {selectedProduct && type === 'ENTRADA' && (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                  Custo de aquisição por {selectedProduct.unit} ({storeConfig.currency || 'Kz'})
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={entryUnitCost}
+                  onChange={(e) => setEntryUnitCost(Number(e.target.value))}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">Introduza o custo real desta compra. O valor por embalagem será calculado pela conversão configurada.</p>
+              </div>
+            )}
 
             {selectedProduct && (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
