@@ -309,8 +309,31 @@ export default function App() {
   };
 
   const handleReverseMovement = async (id: string) => {
-    await authFetch(`/api/movements/${id}/reverse`, { method: 'POST' });
-    await fetchData();
+    try {
+      await authFetch(`/api/movements/${id}/reverse`, { method: 'POST' });
+      await fetchData();
+      return;
+    } catch (operationError) {
+      // The transaction may have committed even if its response was lost.
+      try {
+        const verifyRes = await fetch('/api/store', {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (verifyRes.ok) {
+          const snapshot: DBData = await verifyRes.json();
+          const original = snapshot.movements.find((movement) => movement.id === id);
+          const reversalExists = snapshot.movements.some((movement) => movement.reversesId === id);
+          if (original?.reversed || reversalExists) {
+            setProducts(snapshot.products);
+            setMovements(snapshot.movements);
+            return;
+          }
+        }
+      } catch {
+        // Keep the original operation error if verification is also unavailable.
+      }
+      throw operationError;
+    }
   };
 
   const handleAddCategory = async (cat: { name: string; description: string }) => {
