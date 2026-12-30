@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -50,6 +50,8 @@ export const Movements: React.FC<MovementsProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [reverseTarget, setReverseTarget] = useState<Movement | null>(null);
+  const [reversing, setReversing] = useState(false);
+  const reversalInProgress = useRef(false);
 
   useEffect(() => {
     if (products.length > 0 && !products.some((p) => p.id === productId)) {
@@ -134,14 +136,19 @@ export const Movements: React.FC<MovementsProps> = ({
   };
 
   const handleConfirmReverse = async () => {
-    if (!reverseTarget) return;
+    if (!reverseTarget || reversalInProgress.current) return;
+    // A ref is updated synchronously, preventing two clicks before React rerenders.
+    reversalInProgress.current = true;
+    setReversing(true);
     try {
       await onReverseMovement(reverseTarget.id);
       onNotify('success', `Estorno da operação ${reverseTarget.productName} efetuado com sucesso.`);
+      setReverseTarget(null);
     } catch (err: any) {
       onNotify('error', err.message || 'Não foi possível estornar a movimentação.');
     } finally {
-      setReverseTarget(null);
+      reversalInProgress.current = false;
+      setReversing(false);
     }
   };
 
@@ -522,8 +529,9 @@ export const Movements: React.FC<MovementsProps> = ({
         message={`Deseja estornar esta ${reverseTarget?.type} de ${reverseTarget?.quantity} un. do produto "${reverseTarget?.productName}"? Será criado um lançamento inverso no histórico de auditoria.`}
         confirmLabel="Confirmar Estorno"
         variant="primary"
+        isConfirming={reversing}
         onConfirm={handleConfirmReverse}
-        onCancel={() => setReverseTarget(null)}
+        onCancel={() => { if (!reversing) setReverseTarget(null); }}
       />
     </div>
   );
