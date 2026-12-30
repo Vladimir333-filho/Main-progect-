@@ -23,7 +23,8 @@ type AuthView =
   | 'verify-email'
   | 'recover'
   | 'verify-recovery-code'
-  | 'reset';
+  | 'reset'
+  | 'platform-setup';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   bootstrapInfo,
@@ -39,6 +40,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [storeName, setStoreName] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryPin, setRecoveryPin] = useState('');
@@ -57,6 +60,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [platformSetupToken, setPlatformSetupToken] = useState('');
+  const [platformAdminName, setPlatformAdminName] = useState('Vladimiro Suzana Laurindo');
+  const [platformAdminPassword, setPlatformAdminPassword] = useState('');
+  const [platformAdminConfirm, setPlatformAdminConfirm] = useState('');
 
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -68,6 +75,47 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setSuccessMsg('');
     setNoUsersError(false);
     setView(next);
+  };
+
+
+  const handlePlatformSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    if (platformAdminPassword.length < 12) {
+      setErrorMsg('A senha deve ter pelo menos 12 caracteres.');
+      return;
+    }
+    if (platformAdminPassword !== platformAdminConfirm) {
+      setErrorMsg('As senhas não coincidem.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/platform/bootstrap-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          setupToken: platformSetupToken.trim(),
+          name: platformAdminName.trim(),
+          email: 'vladimirolaurindo@outlook.com',
+          password: platformAdminPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Não foi possível configurar o acesso administrativo.');
+      setLoginEmail('vladimirolaurindo@outlook.com');
+      setLoginPassword('');
+      setPlatformSetupToken('');
+      setPlatformAdminPassword('');
+      setPlatformAdminConfirm('');
+      setSuccessMsg(data.message || 'Acesso criado. Entre com o email e a senha definidos.');
+      setView('login');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Falha ao configurar o acesso administrativo.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -130,6 +178,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           storeName,
           name,
           email,
+          phone,
+          address,
           password,
           recoveryPin: recoveryPin.trim(),
           role: 'ADMINISTRADOR',
@@ -464,6 +514,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <UserPlus className="w-4 h-4" />
                   {bootstrapInfo.hasUsers ? 'Criar Conta' : 'Criar Conta de Administrador'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => switchView('platform-setup')}
+                  className="mt-3 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 cursor-pointer"
+                >
+                  Configurar acesso de administração da plataforma
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* VIEW: PLATFORM ADMIN SETUP */}
+          {view === 'platform-setup' && (
+            <form onSubmit={handlePlatformSetupSubmit} className="space-y-4">
+              <div className="text-center mb-4">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><Lock className="h-6 w-6" /></div>
+                <h2 className="text-lg font-bold text-slate-900">Configurar administração global</h2>
+                <p className="mt-1 text-xs text-slate-500">Acesso reservado ao email autorizado. O código de configuração é de utilização única.</p>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Código de configuração</label>
+                <input type="password" autoComplete="one-time-code" required value={platformSetupToken} onChange={(e) => setPlatformSetupToken(e.target.value)} className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm" placeholder="Introduza o código recebido" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Nome do administrador</label>
+                <input type="text" required minLength={2} maxLength={100} value={platformAdminName} onChange={(e) => setPlatformAdminName(e.target.value)} className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Email autorizado</label>
+                <input type="email" readOnly value="vladimirolaurindo@outlook.com" className="w-full rounded-2xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm text-slate-600" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Criar senha (mínimo 12 caracteres)</label>
+                <input type="password" required minLength={12} autoComplete="new-password" value={platformAdminPassword} onChange={(e) => setPlatformAdminPassword(e.target.value)} className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Confirmar senha</label>
+                <input type="password" required minLength={12} autoComplete="new-password" value={platformAdminConfirm} onChange={(e) => setPlatformAdminConfirm(e.target.value)} className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm" />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button type="button" onClick={() => switchView('login')} className="flex-1 rounded-2xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700">Voltar</button>
+                <button type="submit" disabled={loading} className="flex-1 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{loading ? 'A configurar...' : 'Criar acesso seguro'}</button>
               </div>
             </form>
           )}
@@ -521,6 +613,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Número de telefone</label>
+                    <input type="tel" required maxLength={24} placeholder="+244 9XX XXX XXX" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Endereço completo</label>
+                    <input type="text" required minLength={5} maxLength={250} placeholder="Rua, bairro, município e província" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

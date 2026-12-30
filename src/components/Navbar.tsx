@@ -1,6 +1,6 @@
 import React from 'react';
 import { Menu, Shield, UserCheck, Bell, Store as StoreIcon, LogOut, BellRing } from 'lucide-react';
-import { AppUser, StoreConfig } from '../types';
+import { AccountStore, AppUser, StoreConfig } from '../types';
 
 interface NavbarProps {
   setSidebarOpen: (open: boolean) => void;
@@ -10,6 +10,10 @@ interface NavbarProps {
   lowStockCount: number;
   onNavigate: (tab: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+  availableStores: AccountStore[];
+  onSwitchStore: (storeId: string) => void;
+  activeStoreId: string;
+  onCreateStore: (name: string) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -20,6 +24,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   lowStockCount,
   onNavigate,
   onNotify,
+  availableStores,
+  onSwitchStore,
+  activeStoreId,
+  onCreateStore,
 }) => {
   const requestPushPermission = () => {
     if (!('Notification' in window)) {
@@ -76,6 +84,35 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {availableStores.length > 1 && (
+          <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700">
+            <StoreIcon className="h-4 w-4 text-emerald-600" />
+            <span className="hidden sm:inline">Loja</span>
+            <select
+              value={activeStoreId}
+              onChange={(event) => onSwitchStore(event.target.value)}
+              className="max-w-[112px] sm:max-w-[180px] bg-transparent outline-none cursor-pointer"
+              aria-label="Selecionar loja"
+            >
+              {availableStores.map((store) => (
+                <option key={store.id} value={store.id}>{store.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {currentUser.role === 'ADMINISTRADOR' && (
+          <button
+            type="button"
+            onClick={() => {
+              const name = window.prompt('Nome da nova loja:');
+              if (name !== null) onCreateStore(name);
+            }}
+            className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold whitespace-nowrap"
+            title="Adicionar outra loja à mesma conta"
+          >
+            + <span className="hidden sm:inline">Nova loja</span>
+          </button>
+        )}
         {/* Push Notification button */}
         <button
           onClick={requestPushPermission}

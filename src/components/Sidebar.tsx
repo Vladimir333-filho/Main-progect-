@@ -9,6 +9,9 @@ import {
   BarChart3,
   Users,
   BookOpen,
+  CreditCard,
+  ShieldCheck,
+  MessageCircle,
   X,
 } from 'lucide-react';
 import { AppUser } from '../types';
@@ -20,6 +23,7 @@ interface SidebarProps {
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
   lowStockCount: number;
+  isPlatformAdmin?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -29,6 +33,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   setIsOpen,
   lowStockCount,
+  isPlatformAdmin = false,
 }) => {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -39,13 +44,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'suppliers', label: 'Fornecedores', icon: Truck },
     { id: 'reports', label: 'Relatórios', icon: BarChart3 },
     { id: 'users', label: 'Operadores & Acesso', icon: Users, adminOnly: true },
+    { id: 'billing', label: 'Pagamentos & Manutenção', icon: CreditCard, adminOnly: true },
+    { id: 'platform-customers', label: 'Gestão de clientes', icon: Users, platformOnly: true },
+    { id: 'platform-payments', label: 'Gestão de pagamentos', icon: ShieldCheck, platformOnly: true },
+    { id: 'support', label: 'Chat de suporte', icon: MessageCircle },
     { id: 'guide', label: 'Guia de Utilização', icon: BookOpen },
   ];
 
-  const filteredItems = menuItems.filter((item) => {
-    if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
-    return true;
-  });
+  const filteredItems = isPlatformAdmin
+    ? menuItems.filter((item) => ['platform-customers', 'platform-payments', 'support'].includes(item.id))
+    : menuItems.filter((item) => {
+        if (item.adminOnly && currentUser.role !== 'ADMINISTRADOR') return false;
+        if (item.platformOnly) return false;
+        if (item.id === 'billing' && currentUser.isAccountOwner !== true) return false;
+        return true;
+      });
 
   const roleLabel = currentUser.role === 'ADMINISTRADOR' ? 'Administrador' : 'Operador de Loja';
 

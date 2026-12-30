@@ -8,6 +8,7 @@ import {
   Movement,
   AppUser,
   BootstrapInfo,
+  AccountStore,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
@@ -21,6 +22,9 @@ import { Suppliers } from './components/Suppliers';
 import { Reports } from './components/Reports';
 import { UsersModule } from './components/UsersModule';
 import { UserGuide } from './components/UserGuide';
+import { BillingModule } from './components/BillingModule';
+import { PlatformBillingModule } from './components/PlatformBillingModule';
+import { SupportChatModule } from './components/SupportChatModule';
 import { ToastContainer, ToastMessage } from './components/Toast';
 
 const TOKEN_STORAGE_KEY = 'estoque_pro_token';
@@ -60,6 +64,7 @@ export default function App() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
+  const [availableStores, setAvailableStores] = useState<AccountStore[]>([]);
   const [currentUser, setCurrentUser] = useState<AppUser>({
     id: '',
     name: 'Utilizador',
@@ -103,9 +108,10 @@ export default function App() {
 
       try {
         const headers = { Authorization: `Bearer ${token}` };
-        const [meRes, storeRes] = await Promise.all([
+        const [meRes, storeRes, storesRes] = await Promise.all([
           fetch('/api/auth/me', { headers }),
           fetch('/api/store', { headers }),
+          fetch('/api/account/stores', { headers }),
         ]);
 
         if (meRes.status === 401 || storeRes.status === 401) {
@@ -116,14 +122,19 @@ export default function App() {
           return;
         }
 
-        if (!meRes.ok || !storeRes.ok) {
+        if (!meRes.ok || !storeRes.ok || !storesRes.ok) {
           throw new Error('Erro ao carregar dados da loja.');
         }
 
         const meData = await meRes.json();
         const data: DBData = await storeRes.json();
+        const storesData: { stores: AccountStore[] } = await storesRes.json();
+        setAvailableStores(storesData.stores || []);
 
         setCurrentUser(meData.user);
+        if (String(meData.user.email || '').trim().toLowerCase() === 'vladimirolaurindo@outlook.com') {
+          setCurrentTab('platform-payments');
+        }
         setStoreConfig(data.config);
         setProducts(data.products);
         setCategories(data.categories);
@@ -164,7 +175,7 @@ export default function App() {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
     setAuthToken(token);
     setCurrentUser(user);
-    setCurrentTab('dashboard');
+    setCurrentTab(user.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com' ? 'platform-payments' : 'dashboard');
     setIsLoggedIn(true);
     await fetchData(token);
     notify('success', `Bem-vindo, ${user.name}!`);
@@ -178,7 +189,50 @@ export default function App() {
     setProducts([]);
     setMovements([]);
     setUsers([]);
+    setAvailableStores([]);
     await fetchBootstrap();
+  };
+
+  const handleSwitchStore = async (storeId: string) => {
+    if (!storeId || availableStores.length < 2) return;
+    try {
+      const res = await fetch('/api/auth/switch-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ storeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Não foi possível mudar de loja.');
+      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      setAuthToken(data.token);
+      setCurrentTab('dashboard');
+      setLoading(true);
+      await fetchData(data.token);
+      notify('success', 'Loja alterada com segurança.');
+    } catch (err: any) {
+      notify('error', err.message || 'Erro ao mudar de loja.');
+    }
+  };
+
+  const handleCreateStore = async (name: string) => {
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      notify('error', 'Introduza um nome de loja com pelo menos 2 caracteres.');
+      return;
+    }
+    try {
+      const res = await fetch('/api/account/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ name: cleanName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Não foi possível criar a loja.');
+      await fetchData();
+      notify('success', `Loja "${cleanName}" criada na sua conta.`);
+    } catch (err: any) {
+      notify('error', err.message || 'Erro ao criar loja.');
+    }
   };
 
   const authFetch = async (url: string, options: RequestInit = {}) => {
@@ -334,6 +388,7 @@ export default function App() {
     await fetchData();
   };
 
+  const isPlatformAdmin = currentUser.email.trim().toLowerCase() === 'vladimirolaurindo@outlook.com';
   const lowStockCount = products.filter((p) => p.status === 'BAIXO' || p.status === 'FORA').length;
 
   if (loading) {
@@ -367,6 +422,7 @@ export default function App() {
         isOpen={sidebarOpen}
         setIsOpen={setSidebarOpen}
         lowStockCount={lowStockCount}
+        isPlatformAdmin={isPlatformAdmin}
       />
 
       <div className="flex-1 flex flex-col lg:pl-72 min-w-0">
@@ -378,10 +434,14 @@ export default function App() {
           lowStockCount={lowStockCount}
           onNavigate={setCurrentTab}
           onNotify={notify}
+          availableStores={availableStores}
+          onSwitchStore={handleSwitchStore}
+          activeStoreId={currentUser.storeId || ''}
+          onCreateStore={handleCreateStore}
         />
 
         <main className="desktop-workspace flex-1 p-3 sm:p-6 md:p-8 2xl:p-10 max-w-[1600px] w-full mx-auto min-w-0">
-          {currentTab === 'dashboard' && (
+          {!isPlatformAdmin && currentTab === 'dashboard' && (
             <Dashboard
               products={products}
               movements={movements}
@@ -390,11 +450,11 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'config' && currentUser.role === 'ADMINISTRADOR' && (
+          {!isPlatformAdmin && currentTab === 'config' && currentUser.role === 'ADMINISTRADOR' && (
             <StoreConfig config={storeConfig} onSave={handleSaveConfig} />
           )}
 
-          {currentTab === 'inventory' && (
+          {!isPlatformAdmin && currentTab === 'inventory' && (
             <Inventory
               products={products}
               categories={categories}
@@ -408,7 +468,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'movements' && (
+          {!isPlatformAdmin && currentTab === 'movements' && (
             <Movements
               products={products}
               movements={movements}
@@ -419,7 +479,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'categories' && (
+          {!isPlatformAdmin && currentTab === 'categories' && (
             <Categories
               categories={categories}
               products={products}
@@ -431,7 +491,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'suppliers' && (
+          {!isPlatformAdmin && currentTab === 'suppliers' && (
             <Suppliers
               suppliers={suppliers}
               currentUser={currentUser}
@@ -442,7 +502,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'reports' && (
+          {!isPlatformAdmin && currentTab === 'reports' && (
             <Reports
               products={products}
               movements={movements}
@@ -452,7 +512,7 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'users' && currentUser.role === 'ADMINISTRADOR' && (
+          {!isPlatformAdmin && currentTab === 'users' && currentUser.role === 'ADMINISTRADOR' && (
             <UsersModule
               users={users}
               currentUser={currentUser}
@@ -463,7 +523,23 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'guide' && <UserGuide />}
+          {!isPlatformAdmin && currentTab === 'guide' && <UserGuide />}
+
+          {!isPlatformAdmin && currentTab === 'billing' && currentUser.role === 'ADMINISTRADOR' && currentUser.isAccountOwner === true && (
+            <BillingModule token={authToken} onNotify={notify} />
+          )}
+
+          {isPlatformAdmin && currentTab === 'platform-customers' && (
+            <PlatformBillingModule token={authToken} onNotify={notify} section="customers" />
+          )}
+
+          {isPlatformAdmin && currentTab === 'platform-payments' && (
+            <PlatformBillingModule token={authToken} onNotify={notify} section="payments" />
+          )}
+
+          {currentTab === 'support' && (
+            <SupportChatModule token={authToken} isPlatformAdmin={isPlatformAdmin} onNotify={notify} />
+          )}
         </main>
       </div>
 

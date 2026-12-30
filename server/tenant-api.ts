@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import {
   applyStockMovement,
   countUsers,
+  createAdditionalStore,
   clearAuthRateLimit,
   consumeAuthRateLimit,
   createAuthChallenge,
@@ -11,9 +12,14 @@ import {
   deleteTenantUser,
   findUserByEmail,
   findUserById,
+  hasStoreAccess,
+  hasStoreAdminAccess,
+  listAccessibleStores,
   getLatestAuthChallenge,
   getTenantSnapshot,
+  getBillingOverview,
   insertAuditLog,
+  isAccountOwner,
   isAuthRateLimited,
   insertTenantRow,
   listTenantRows,
@@ -38,7 +44,7 @@ import {
   verifyPasswordResetToken,
   verifySecret,
 } from './auth-service.ts';
-import { supabaseRequest } from './supabase.ts';
+import { createPrivateStorageSignedUrl, deletePrivateStorageObject, supabaseRequest, supabaseRpc, uploadPrivateStorageObject } from './supabase.ts';
 
 type TenantRequest = Request & { currentUser?: TenantUser };
 type MailSender = (params: {
@@ -48,15 +54,17 @@ type MailSender = (params: {
   html: string;
 }) => Promise<{ sent: boolean; error?: string }>;
 
-function safeUser(user: TenantUser) {
+function safeUser(user: TenantUser, accountOwner = false) {
   return {
     id: user.id,
     storeId: user.storeId,
+    accountId: user.accountId,
     name: user.name,
     email: user.email,
     role: user.role,
     active: user.active,
     emailVerified: user.emailVerified,
+    isAccountOwner: accountOwner,
   };
 }
 
@@ -141,12 +149,87 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     next();
   });
 
-  const adminOnly = (req: TenantRequest, res: Response, next: NextFunction) => {
-    if (req.currentUser?.role !== 'ADMINISTRADOR') {
-      return res.status(403).json({ error: 'Operação exclusiva para Administradores.' });
+  const adminOnly = asyncRoute(async (req: TenantRequest, res: Response, next: NextFunction) => {
+    const user = req.currentUser;
+    if (!user || user.role !== 'ADMINISTRADOR' ||
+        !(await hasStoreAdminAccess(user.accountId, user.id, user.storeId))) {
+      return res.status(403).json({ error: 'Operação exclusiva para Administradores desta loja.' });
     }
     next();
-  };
+  });
+
+
+  // One-time bootstrap for the initial global platform administrator.
+  router.post('/api/platform/bootstrap-admin', asyncRoute(async (req, res) => {
+    const expectedToken = String(process.env.PLATFORM_ADMIN_BOOTSTRAP_TOKEN || '');
+    const suppliedToken = String(req.body?.setupToken || '');
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const name = String(req.body?.name || '').trim();
+    const password = String(req.body?.password || '');
+    if (!expectedToken || !suppliedToken ||
+        Buffer.byteLength(expectedToken) !== Buffer.byteLength(suppliedToken) ||
+        !crypto.timingSafeEqual(Buffer.from(expectedToken), Buffer.from(suppliedToken))) {
+      return res.status(403).json({ error: 'Código de configuração inválido ou expirado.' });
+    }
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/).map((value) => value.trim().toLowerCase()).filter(Boolean);
+    if (!allowedEmails.includes(email) || email !== 'vladimirolaurindo@outlook.com') {
+      return res.status(403).json({ error: 'Este email não está autorizado para administração global.' });
+    }
+    if (name.length < 2 || name.length > 100) {
+      return res.status(400).json({ error: 'Introduza o nome do administrador (2 a 100 caracteres).' });
+    }
+    if (password.length < 12 || password.length > 200) {
+      return res.status(400).json({ error: 'A senha deve ter entre 12 e 200 caracteres.' });
+    }
+    const existing = await findUserByEmail(email);
+    if (existing) return res.status(409).json({ error: 'O acesso administrativo já existe. Utilize o login normal.' });
+    const stores = await supabaseRequest<Record<string, any>[]>('stores', {
+      query: { select: 'id,account_id', id: 'eq.store-default', limit: '1' },
+    });
+    const technicalStore = stores[0];
+    if (!technicalStore?.account_id) {
+      return res.status(503).json({ error: 'A loja técnica isenta não está disponível. O acesso não foi criado.' });
+    }
+    const userId = createId('usr');
+    await supabaseRequest('app_users', {
+      method: 'POST',
+      body: {
+        id: userId,
+        store_id: 'store-default',
+        account_id: String(technicalStore.account_id),
+        name,
+        email,
+        password_hash: hashSecret(password),
+        recovery_pin_hash: null,
+        role: 'ADMINISTRADOR',
+        active: true,
+        email_verified: true,
+        email_verification_attempts: 0,
+      },
+    });
+    // The database trigger trg_sync_new_user_store_membership creates the
+    // matching membership atomically when app_users is inserted. Do not insert
+    // a second membership here, or the unique constraint will reject setup.
+    res.status(201).json({
+      success: true,
+      email,
+      message: 'Acesso de administração global criado. Entre agora com o email e a senha que acabou de definir.',
+    });
+  }));
+
+  // Platform billing administration is an independent allowlist, never a store role.
+  const platformAdminOnly = asyncRoute(async (req: TenantRequest, res: Response, next: NextFunction) => {
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/)
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean);
+    const authenticatedEmail = String(req.currentUser?.email || '').trim().toLowerCase();
+    if (!authenticatedEmail || !allowedEmails.includes(authenticatedEmail)) {
+      return res.status(403).json({ error: 'Acesso reservado à administração global da plataforma.' });
+    }
+    next();
+  });
 
   const audit = (req: TenantRequest, action: string, details: string) =>
     insertAuditLog(
@@ -202,15 +285,546 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         error: 'O seu email ainda não foi confirmado. Introduza o código enviado para o seu email.',
       });
     }
-    res.json({ token: createSessionToken(user), user: safeUser(user) });
+    res.json({ token: createSessionToken(user), user: safeUser(user, await isAccountOwner(user.accountId, user.id)) });
   }));
 
   router.get('/api/auth/me', authenticate, asyncRoute(async (req, res) => {
-    res.json({ user: safeUser(req.currentUser!) });
+    res.json({ user: safeUser(req.currentUser!, await isAccountOwner(req.currentUser!.accountId, req.currentUser!.id)) });
+  }));
+
+  router.get('/api/account/stores', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const stores = await listAccessibleStores(user.accountId, user.id);
+    res.json({ stores, activeStoreId: user.storeId });
+  }));
+
+  router.get('/api/billing/overview', authenticate, asyncRoute(async (req, res, next) => {
+    const user = req.currentUser!;
+    try {
+      const overview = await getBillingOverview(user.accountId, user.id);
+      res.json(overview);
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('apenas ao responsável pela conta')) {
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    }
+  }));
+
+
+  router.post('/api/billing/payments', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    if (!(await isAccountOwner(user.accountId, user.id))) {
+      return res.status(403).json({ error: 'Apenas o responsável pela conta pode submeter pagamentos.' });
+    }
+    const paymentType = String(req.body?.paymentType || '').toUpperCase();
+    const paymentMethod = String(req.body?.paymentMethod || '').toUpperCase();
+    const customerNote = String(req.body?.note || '').trim();
+    const encodedFile = String(req.body?.fileBase64 || '').replace(/^data:[^,]+,/, '');
+    if (!['ACQUISITION', 'MONTHLY'].includes(paymentType)) {
+      return res.status(400).json({ error: 'Tipo de pagamento inválido.' });
+    }
+    if (!['BANK_TRANSFER', 'MULTICAIXA_EXPRESS'].includes(paymentMethod)) {
+      return res.status(400).json({ error: 'Seleccione transferência bancária ou Multicaixa Express.' });
+    }
+    if (!encodedFile || encodedFile.length > 9800000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encodedFile)) {
+      return res.status(400).json({ error: 'Anexe um comprovativo PDF, JPG ou PNG até 7 MB.' });
+    }
+    if (customerNote.length > 500) {
+      return res.status(400).json({ error: 'A observação não pode ultrapassar 500 caracteres.' });
+    }
+    const fileBytes = Buffer.from(encodedFile, 'base64');
+    if (!fileBytes.length || fileBytes.length > 7 * 1024 * 1024) {
+      return res.status(400).json({ error: 'O comprovativo deve ter no máximo 7 MB.' });
+    }
+    let extension = '';
+    let contentType = '';
+    if (fileBytes.subarray(0, 5).toString('ascii') === '%PDF-') {
+      extension = 'pdf'; contentType = 'application/pdf';
+    } else if (fileBytes[0] === 0xff && fileBytes[1] === 0xd8 && fileBytes[2] === 0xff) {
+      extension = 'jpg'; contentType = 'image/jpeg';
+    } else if (fileBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+      extension = 'png'; contentType = 'image/png';
+    } else {
+      return res.status(400).json({ error: 'O ficheiro não corresponde a um PDF, JPG ou PNG válido.' });
+    }
+
+    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: {
+        select: 'id,acquisition_fee_kz,acquisition_payment_status,monthly_fee_kz,next_due_at,activated_at',
+        id: 'eq.' + user.accountId,
+        owner_user_id: 'eq.' + user.id,
+        limit: '1',
+      },
+    });
+    const account = accounts[0];
+    if (!account) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
+    let amountKz = Number(account.acquisition_fee_kz);
+    let periodStart: string | null = null;
+    let periodEnd: string | null = null;
+    if (paymentType === 'ACQUISITION') {
+      if (account.acquisition_payment_status === 'PAID' || account.acquisition_payment_status === 'WAIVED') {
+        return res.status(409).json({ error: 'A aquisição desta conta já está regularizada.' });
+      }
+      const existing = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        query: {
+          select: 'id',
+          account_id: 'eq.' + user.accountId,
+          payment_type: 'eq.ACQUISITION',
+          status: 'eq.PENDING',
+          limit: '1',
+        },
+      });
+      if (existing.length) return res.status(409).json({ error: 'Já existe um comprovativo de aquisição em análise. Aguarde a revisão.' });
+    } else {
+      if (account.acquisition_payment_status !== 'PAID') {
+        return res.status(409).json({ error: 'A manutenção só fica disponível depois da aprovação do pagamento de aquisição.' });
+      }
+      if (!account.activated_at || !account.next_due_at) {
+        return res.status(409).json({ error: 'A data de início da manutenção ainda não está definida.' });
+      }
+      const todayLuanda = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+      periodStart = String(account.next_due_at).slice(0, 10);
+      if (todayLuanda < periodStart) {
+        return res.status(409).json({ error: 'A manutenção ainda está no período gratuito. Primeiro vencimento: ' + periodStart + '.' });
+      }
+      const start = new Date(periodStart + 'T00:00:00.000Z');
+      const end = new Date(start.getTime() + 29 * 24 * 60 * 60 * 1000);
+      periodEnd = end.toISOString().slice(0, 10);
+      amountKz = Number(account.monthly_fee_kz);
+      const existing = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        query: {
+          select: 'id,status',
+          account_id: 'eq.' + user.accountId,
+          payment_type: 'eq.MONTHLY',
+          period_start: 'eq.' + periodStart,
+          status: 'in.(PENDING,APPROVED)',
+          limit: '1',
+        },
+      });
+      if (existing.length) return res.status(409).json({ error: 'Já existe um pagamento submetido ou aprovado para este período.' });
+    }
+
+    const paymentId = createId('pay');
+    const storagePath = user.accountId + '/' + paymentId + '.' + extension;
+    await uploadPrivateStorageObject('billing-proofs', storagePath, fileBytes, contentType);
+    try {
+      await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          id: paymentId,
+          account_id: user.accountId,
+          submitted_by_user_id: user.id,
+          payment_type: paymentType,
+          payment_method: paymentMethod,
+          amount_kz: amountKz,
+          period_start: periodStart,
+          period_end: periodEnd,
+          status: 'PENDING',
+          proof_storage_path: storagePath,
+          customer_note: customerNote,
+        },
+      });
+      await supabaseRequest('billing_payment_events', {
+        method: 'POST',
+        body: {
+          id: createId('bevt'),
+          payment_id: paymentId,
+          actor_user_id: user.id,
+          event_type: 'SUBMITTED',
+          details: paymentType === 'ACQUISITION' ? 'Comprovativo de aquisição submetido pelo responsável da conta.' : 'Comprovativo de manutenção mensal submetido pelo responsável da conta.',
+        },
+      });
+    } catch (error) {
+      try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      throw error;
+    }
+    res.status(201).json({ success: true, paymentId, status: 'PENDING', paymentType, amountKz, periodStart, periodEnd });
+  }));
+
+
+  router.get('/api/billing/payments/:id/proof', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const payments = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: {
+        select: 'id,account_id,proof_storage_path',
+        id: 'eq.' + String(req.params.id),
+        limit: '1',
+      },
+    });
+    const payment = payments[0];
+    if (!payment || !payment.proof_storage_path) {
+      return res.status(404).json({ error: 'Comprovativo não encontrado.' });
+    }
+    const isOwner = String(payment.account_id) === user.accountId &&
+      await isAccountOwner(user.accountId, user.id);
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+    const isPlatformAdmin = allowedEmails.includes(String(user.email || '').trim().toLowerCase());
+    if (!isOwner && !isPlatformAdmin) {
+      return res.status(403).json({ error: 'Não tem permissão para consultar este comprovativo.' });
+    }
+    const signedUrl = await createPrivateStorageSignedUrl('billing-proofs', String(payment.proof_storage_path), 120);
+    res.json({ signedUrl, expiresInSeconds: 120 });
+  }));
+
+  router.get('/api/platform/billing/customers', authenticate, platformAdminOnly, asyncRoute(async (_req, res) => {
+    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: { select: 'id,name,owner_user_id,status,acquisition_payment_status,acquisition_fee_kz,monthly_fee_kz,next_due_at,activated_at,owner_phone,owner_address,cancelled_at,cancellation_reason,created_at', id: 'neq.acct-store-default', order: 'created_at.desc', limit: '500' },
+    });
+    const ownerIds = [...new Set(accounts.map((account) => String(account.owner_user_id || '')).filter(Boolean))];
+    const owners = ownerIds.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
+      query: { select: 'id,name,email,active', id: 'in.(' + ownerIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const ownerMap = new Map(owners.map((owner) => [String(owner.id), owner]));
+    const accountIds = accounts.map((account) => String(account.id));
+    const memberships = accountIds.length ? await supabaseRequest<Record<string, any>[]>('account_stores', {
+      query: { select: 'account_id,store_id', account_id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const storeIds = [...new Set(memberships.map((item) => String(item.store_id)))];
+    const storeConfigs = storeIds.length ? await supabaseRequest<Record<string, any>[]>('store_config', {
+      query: { select: 'store_id,phone,location', store_id: 'in.(' + storeIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const contactByAccount = new Map<string, any>();
+    const configByStore = new Map(storeConfigs.map((config) => [String(config.store_id), config]));
+    for (const membership of memberships) {
+      const config = configByStore.get(String(membership.store_id));
+      if (config && !contactByAccount.has(String(membership.account_id))) contactByAccount.set(String(membership.account_id), config);
+    }
+    const recentPayments = accountIds.length ? await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: { select: 'id,account_id,payment_type,amount_kz,status,period_start,period_end,created_at', account_id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')', order: 'created_at.desc', limit: '1000' },
+    }) : [];
+    const paymentsByAccount = new Map<string, any[]>();
+    for (const payment of recentPayments) {
+      const key = String(payment.account_id);
+      paymentsByAccount.set(key, [...(paymentsByAccount.get(key) || []), payment]);
+    }
+    res.json({ customers: accounts.map((account) => {
+      const owner = ownerMap.get(String(account.owner_user_id || ''));
+      return {
+        accountId: String(account.id), companyName: String(account.name || ''),
+        customerName: String(owner?.name || 'Responsável não identificado'),
+        email: String(owner?.email || ''), phone: String(account.owner_phone || contactByAccount.get(String(account.id))?.phone || ''),
+        address: String(account.owner_address || contactByAccount.get(String(account.id))?.location || ''), accountStatus: String(account.status || ''),
+        ownerActive: Boolean(owner?.active), acquisitionPaymentStatus: String(account.acquisition_payment_status || ''),
+        acquisitionFeeKz: Number(account.acquisition_fee_kz || 0), monthlyFeeKz: Number(account.monthly_fee_kz || 0),
+        nextDueAt: account.next_due_at || null, activatedAt: account.activated_at || null,
+        cancelledAt: account.cancelled_at || null, cancellationReason: String(account.cancellation_reason || ''),
+        payments: (paymentsByAccount.get(String(account.id)) || []).slice(0, 5).map((payment) => ({
+          id: String(payment.id), type: String(payment.payment_type), amountKz: Number(payment.amount_kz),
+          status: String(payment.status), periodStart: payment.period_start || null,
+          periodEnd: payment.period_end || null, createdAt: String(payment.created_at),
+        })),
+      };
+    }) });
+  }));
+
+  router.patch('/api/platform/billing/customers/:id/contact', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const accountId = String(req.params.id || '');
+    const phone = String(req.body?.phone || '').trim();
+    const address = String(req.body?.address || '').trim();
+    if (!/^\+?[0-9\s().-]{6,24}$/.test(phone)) return res.status(400).json({ error: 'Introduza um número de telefone válido.' });
+    if (address.length < 5 || address.length > 250) return res.status(400).json({ error: 'O endereço deve ter entre 5 e 250 caracteres.' });
+    const updated = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      method: 'PATCH',
+      query: { id: 'eq.' + accountId, select: 'id' },
+      body: { owner_phone: phone, owner_address: address, updated_at: new Date().toISOString() },
+      prefer: 'return=representation',
+    });
+    if (!updated.length) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
+    res.json({ success: true, accountId, phone, address });
+  }));
+
+  router.post('/api/platform/billing/customers/:id/cancel', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const accountId = String(req.params.id || '');
+    const reason = String(req.body?.reason || '').trim();
+    if (accountId === 'acct-store-default') return res.status(400).json({ error: 'A conta técnica da plataforma não pode ser cancelada.' });
+    if (reason.length < 5 || reason.length > 500) return res.status(400).json({ error: 'Indique o motivo do cancelamento (5 a 500 caracteres).' });
+    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: { select: 'id,status,acquisition_payment_status,next_due_at', id: 'eq.' + accountId, limit: '1' },
+    });
+    const account = accounts[0];
+    if (!account) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
+    if (account.status === 'CANCELLED') return res.status(409).json({ error: 'Esta conta já está cancelada.' });
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    let unpaid = account.acquisition_payment_status !== 'PAID' && account.acquisition_payment_status !== 'WAIVED';
+    if (!unpaid && account.next_due_at && String(account.next_due_at).slice(0, 10) <= today) {
+      const approved = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+        query: { select: 'id', account_id: 'eq.' + accountId, payment_type: 'eq.MONTHLY', period_start: 'eq.' + String(account.next_due_at).slice(0, 10), status: 'eq.APPROVED', limit: '1' },
+      });
+      unpaid = approved.length === 0;
+    }
+    if (!unpaid) return res.status(409).json({ error: 'O cancelamento por falta de pagamento só é permitido quando existe uma cobrança vencida e não regularizada.' });
+    const pending = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: { select: 'id', account_id: 'eq.' + accountId, status: 'eq.PENDING', limit: '1' },
+    });
+    if (pending.length) return res.status(409).json({ error: 'Existe um comprovativo em análise. Reveja o pagamento antes de cancelar a conta.' });
+    const now = new Date().toISOString();
+    await supabaseRequest('customer_accounts', {
+      method: 'PATCH', query: { id: 'eq.' + accountId },
+      body: { status: 'CANCELLED', cancelled_at: now, cancelled_by_user_id: req.currentUser!.id, cancellation_reason: reason, updated_at: now },
+      prefer: 'return=minimal',
+    });
+    await supabaseRequest('app_users', {
+      method: 'PATCH', query: { account_id: 'eq.' + accountId },
+      body: { active: false }, prefer: 'return=minimal',
+    });
+    res.json({ success: true, accountId, status: 'CANCELLED', message: 'Conta cancelada. Os dados e o histórico foram preservados.' });
+  }));
+
+  // Private support chat: customers only see conversations belonging to their account.
+  const isPlatformAdminUser = (user: TenantUser) => {
+    const allowedEmails = String(process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(/[;,]/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+    return allowedEmails.includes(String(user.email || '').trim().toLowerCase());
+  };
+
+  router.get('/api/support/conversations', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const isPlatformAdmin = isPlatformAdminUser(user);
+    const conversations = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: {
+        select: 'id,account_id,created_by_user_id,subject,status,created_at,updated_at,last_message_at',
+        ...(isPlatformAdmin ? {} : { account_id: 'eq.' + user.accountId }),
+        order: 'last_message_at.desc',
+        limit: '300',
+      },
+    });
+    const accountIds = [...new Set(conversations.map((item) => String(item.account_id)))];
+    const accounts = accountIds.length ? await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+      query: { select: 'id,name,owner_user_id', id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const owners = accounts.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
+      query: { select: 'id,name,email', id: 'in.(' + [...new Set(accounts.map((item) => String(item.owner_user_id)))].map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const ownerById = new Map(owners.map((owner) => [String(owner.id), owner]));
+    const accountById = new Map(accounts.map((account) => [String(account.id), account]));
+    res.json({
+      conversations: conversations.map((item) => {
+        const account = accountById.get(String(item.account_id));
+        const owner = account ? ownerById.get(String(account.owner_user_id)) : null;
+        return {
+          id: String(item.id),
+          accountId: String(item.account_id),
+          subject: String(item.subject),
+          status: String(item.status),
+          createdAt: String(item.created_at),
+          updatedAt: String(item.updated_at),
+          lastMessageAt: String(item.last_message_at),
+          companyName: String(account?.name || 'Cliente'),
+          customerName: String(owner?.name || 'Utilizador'),
+          customerEmail: String(owner?.email || ''),
+        };
+      }),
+    });
+  }));
+
+  router.post('/api/support/conversations', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    if (isPlatformAdminUser(user)) return res.status(403).json({ error: 'A administração global responde às conversas existentes.' });
+    const subject = String(req.body?.subject || '').trim();
+    const body = String(req.body?.body || '').trim();
+    if (subject.length < 4 || subject.length > 120) return res.status(400).json({ error: 'O assunto deve ter entre 4 e 120 caracteres.' });
+    if (body.length < 1 || body.length > 5000) return res.status(400).json({ error: 'A mensagem deve ter entre 1 e 5.000 caracteres.' });
+    if (!user.accountId || user.accountId === 'acct-store-default') return res.status(403).json({ error: 'Esta conta não pode abrir pedidos de suporte.' });
+    const now = new Date().toISOString();
+    const conversationId = createId('support');
+    await supabaseRequest('support_conversations', {
+      method: 'POST',
+      body: { id: conversationId, account_id: user.accountId, created_by_user_id: user.id, subject, status: 'OPEN', created_at: now, updated_at: now, last_message_at: now },
+      prefer: 'return=minimal',
+    });
+    await supabaseRequest('support_messages', {
+      method: 'POST',
+      body: { id: createId('message'), conversation_id: conversationId, sender_user_id: user.id, sender_role: 'CUSTOMER', body, created_at: now },
+      prefer: 'return=minimal',
+    });
+    res.status(201).json({ success: true, conversationId });
+  }));
+
+  router.get('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+    const conversationId = String(req.params.id || '');
+    if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
+    const user = req.currentUser!;
+    const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: { select: 'id,account_id,status', id: 'eq.' + conversationId, limit: '1' },
+    });
+    const conversation = rows[0];
+    if (!conversation) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    if (!isPlatformAdminUser(user) && String(conversation.account_id) !== user.accountId) {
+      return res.status(403).json({ error: 'Não tem permissão para consultar esta conversa.' });
+    }
+    const messages = await supabaseRequest<Record<string, any>[]>('support_messages', {
+      query: { select: 'id,conversation_id,sender_user_id,sender_role,body,created_at', conversation_id: 'eq.' + conversationId, order: 'created_at.asc', limit: '1000' },
+    });
+    const senderIds = [...new Set(messages.map((item) => String(item.sender_user_id)))];
+    const senders = senderIds.length ? await supabaseRequest<Record<string, any>[]>('app_users', {
+      query: { select: 'id,name,email', id: 'in.(' + senderIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+    }) : [];
+    const senderById = new Map(senders.map((item) => [String(item.id), item]));
+    res.json({
+      status: String(conversation.status),
+      messages: messages.map((item) => ({
+        id: String(item.id),
+        senderUserId: String(item.sender_user_id),
+        senderRole: String(item.sender_role),
+        senderName: String(senderById.get(String(item.sender_user_id))?.name || (item.sender_role === 'ADMIN' ? 'Suporte Gestão de Estoque Pro' : 'Cliente')),
+        body: String(item.body),
+        createdAt: String(item.created_at),
+      })),
+    });
+  }));
+
+  router.post('/api/support/conversations/:id/messages', authenticate, asyncRoute(async (req, res) => {
+    const conversationId = String(req.params.id || '');
+    if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
+    const user = req.currentUser!;
+    const body = String(req.body?.body || '').trim();
+    if (body.length < 1 || body.length > 5000) return res.status(400).json({ error: 'A mensagem deve ter entre 1 e 5.000 caracteres.' });
+    const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: { select: 'id,account_id,status', id: 'eq.' + conversationId, limit: '1' },
+    });
+    const conversation = rows[0];
+    if (!conversation) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    const isPlatformAdmin = isPlatformAdminUser(user);
+    if (!isPlatformAdmin && String(conversation.account_id) !== user.accountId) {
+      return res.status(403).json({ error: 'Não tem permissão para responder a esta conversa.' });
+    }
+    if (String(conversation.status) === 'CLOSED') return res.status(409).json({ error: 'Esta conversa está encerrada. Peça ao suporte para reabri-la.' });
+    const now = new Date().toISOString();
+    await supabaseRequest('support_messages', {
+      method: 'POST',
+      body: { id: createId('message'), conversation_id: conversationId, sender_user_id: user.id, sender_role: isPlatformAdmin ? 'ADMIN' : 'CUSTOMER', body, created_at: now },
+      prefer: 'return=minimal',
+    });
+    await supabaseRequest('support_conversations', {
+      method: 'PATCH',
+      query: { id: 'eq.' + conversationId },
+      body: { updated_at: now, last_message_at: now },
+      prefer: 'return=minimal',
+    });
+    res.status(201).json({ success: true });
+  }));
+
+  router.patch('/api/support/conversations/:id/status', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const conversationId = String(req.params.id || '');
+    if (!/^support-[0-9a-f-]{36}$/i.test(conversationId)) return res.status(400).json({ error: 'Identificador de conversa inválido.' });
+    const status = String(req.body?.status || '').toUpperCase();
+    if (!['OPEN', 'CLOSED'].includes(status)) return res.status(400).json({ error: 'Estado de conversa inválido.' });
+    const rows = await supabaseRequest<Record<string, any>[]>('support_conversations', {
+      query: { select: 'id', id: 'eq.' + conversationId, limit: '1' },
+    });
+    if (!rows[0]) return res.status(404).json({ error: 'Conversa não encontrada.' });
+    await supabaseRequest('support_conversations', {
+      method: 'PATCH',
+      query: { id: 'eq.' + conversationId },
+      body: { status, updated_at: new Date().toISOString() },
+      prefer: 'return=minimal',
+    });
+    res.json({ success: true, status });
+  }));
+
+  router.get('/api/platform/billing/payments', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const requestedStatus = String(req.query.status || 'PENDING').toUpperCase();
+    if (!['PENDING', 'APPROVED', 'REJECTED', 'ALL'].includes(requestedStatus)) {
+      return res.status(400).json({ error: 'Filtro de estado inválido.' });
+    }
+    const payments = await supabaseRequest<Record<string, any>[]>('billing_payments', {
+      query: {
+        select: 'id,account_id,submitted_by_user_id,payment_type,payment_method,amount_kz,period_start,period_end,status,customer_note,admin_note,created_at,reviewed_at,proof_storage_path',
+        ...(requestedStatus === 'ALL' ? {} : { status: 'eq.' + requestedStatus }),
+        order: 'created_at.desc',
+        limit: '200',
+      },
+    });
+    const accountIds = [...new Set(payments.map((payment) => String(payment.account_id)))];
+    const accounts = accountIds.length
+      ? await supabaseRequest<Record<string, any>[]>('customer_accounts', {
+          query: { select: 'id,name,status', id: 'in.(' + accountIds.map((id) => JSON.stringify(id)).join(',') + ')' },
+        })
+      : [];
+    const accountNames = new Map(accounts.map((account) => [String(account.id), String(account.name)]));
+    res.json({
+      payments: payments.map((payment) => ({
+        id: String(payment.id),
+        accountId: String(payment.account_id),
+        accountName: accountNames.get(String(payment.account_id)) || 'Conta sem nome',
+        submittedByUserId: String(payment.submitted_by_user_id),
+        paymentType: payment.payment_type,
+        paymentMethod: payment.payment_method,
+        amountKz: Number(payment.amount_kz),
+        periodStart: payment.period_start || null,
+        periodEnd: payment.period_end || null,
+        status: payment.status,
+        customerNote: String(payment.customer_note || ''),
+        adminNote: String(payment.admin_note || ''),
+        createdAt: String(payment.created_at),
+        reviewedAt: payment.reviewed_at || null,
+        proofAvailable: Boolean(payment.proof_storage_path),
+      })),
+    });
+  }));
+
+  router.post('/api/platform/billing/payments/:id/review', authenticate, platformAdminOnly, asyncRoute(async (req, res) => {
+    const decision = String(req.body?.decision || '').toUpperCase();
+    const note = String(req.body?.note || '').trim();
+    if (!['APPROVED', 'REJECTED'].includes(decision)) {
+      return res.status(400).json({ error: 'Escolha aprovar ou rejeitar o pagamento.' });
+    }
+    if (decision === 'REJECTED' && note.length < 3) {
+      return res.status(400).json({ error: 'Indique o motivo da rejeição.' });
+    }
+    if (note.length > 1000) {
+      return res.status(400).json({ error: 'A nota não pode ultrapassar 1000 caracteres.' });
+    }
+    const result = await supabaseRpc<Record<string, any>>('platform_review_billing_payment', {
+      p_payment_id: String(req.params.id),
+      p_actor_user_id: req.currentUser!.id,
+      p_decision: decision,
+      p_admin_note: note,
+    });
+    res.json({ success: true, payment: result });
+  }));
+
+  router.post('/api/auth/switch-store', authenticate, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    const requestedStoreId = String(req.body?.storeId || '').trim();
+    if (!requestedStoreId) return res.status(400).json({ error: 'Selecione uma loja válida.' });
+    const allowed = await hasStoreAccess(user.accountId, user.id, requestedStoreId);
+    if (!allowed) return res.status(403).json({ error: 'Não tem permissão para aceder a esta loja.' });
+    const switchedUser = { ...user, storeId: requestedStoreId };
+    res.json({
+      token: createSessionToken(switchedUser),
+      user: safeUser(switchedUser, await isAccountOwner(switchedUser.accountId, switchedUser.id)),
+    });
+  }));
+
+  router.post('/api/account/stores', authenticate, adminOnly, asyncRoute(async (req, res) => {
+    const user = req.currentUser!;
+    if (!(await isAccountOwner(user.accountId, user.id))) {
+      return res.status(403).json({ error: 'Apenas o responsável pela conta pode adicionar lojas.' });
+    }
+    const storeName = String(req.body?.name || '').trim();
+    if (storeName.length < 2 || storeName.length > 120) {
+      return res.status(400).json({ error: 'O nome da loja deve ter entre 2 e 120 caracteres.' });
+    }
+    const storeId = createId('store');
+    const result = await createAdditionalStore({
+      accountId: user.accountId,
+      storeId,
+      storeName,
+      storeSlug: `${createSlug(storeName)}-${storeId.slice(-8)}`,
+      ownerUserId: user.id,
+    });
+    await insertAuditLog(user.storeId, user.name, 'CRIAR LOJA NA CONTA', `Nova loja criada: ${storeName}.`);
+    res.status(201).json({ store: { id: result.store_id, name: storeName } });
   }));
 
   router.post('/api/users', asyncRoute(async (req, res) => {
-    const { name, email, password, recoveryPin, storeName } = req.body || {};
+    const { name, email, password, recoveryPin, storeName, phone, address } = req.body || {};
     if (!name || !email || !password || String(password).length < 8) {
       return res.status(400).json({ error: 'Nome, email e senha (mín. 8 caracteres) são obrigatórios.' });
     }
@@ -227,11 +841,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       if (!recoveryPin || String(recoveryPin).trim().length < 8) {
         return res.status(400).json({ error: 'Defina um PIN de recuperação com pelo menos 8 caracteres.' });
       }
+      if (!phone || !/^\+?[0-9\s().-]{6,24}$/.test(String(phone).trim())) return res.status(400).json({ error: 'Introduza um número de telefone válido para contacto.' });
+      if (!address || String(address).trim().length < 5 || String(address).trim().length > 250) return res.status(400).json({ error: 'Introduza o endereço completo (5 a 250 caracteres).' });
       const code = generateSixDigitCode();
       const shouldVerify = emailConfigured();
       const user: TenantUser = {
         id: createId('usr'),
         storeId: createId('store'),
+        accountId: '',
         name: String(name).trim(),
         email: cleanEmail,
         password: hashSecret(String(password)),
@@ -240,6 +857,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         active: true,
         emailVerified: !shouldVerify,
       };
+      user.accountId = `acct-${user.storeId}`;
       await registerStoreAdmin({
         storeId: user.storeId,
         storeName: String(storeName).trim(),
@@ -252,6 +870,12 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         emailVerified: !shouldVerify,
         emailVerificationCodeHash: shouldVerify ? hashSecret(code) : null,
         emailVerificationExpires: shouldVerify ? Date.now() + 15 * 60 * 1000 : null,
+      });
+      await supabaseRequest('customer_accounts', {
+        method: 'PATCH',
+        query: { id: 'eq.' + user.accountId },
+        body: { owner_phone: String(phone).trim(), owner_address: String(address).trim() },
+        prefer: 'return=minimal',
       });
       if (shouldVerify) {
         await createAuthChallenge({
@@ -289,11 +913,13 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     const requester = token ? await resolveSessionUser(token) : null;
-    if (!requester || requester.role !== 'ADMINISTRADOR') {
-      return res.status(403).json({ error: 'Para criar um operador, é necessário iniciar sessão como Administrador.' });
+    if (!requester || requester.role !== 'ADMINISTRADOR' ||
+        !(await hasStoreAdminAccess(requester.accountId, requester.id, requester.storeId))) {
+      return res.status(403).json({ error: 'Para criar um operador, é necessário ser Administrador desta loja.' });
     }
     const operator = await createOperator({
       storeId: requester.storeId,
+      accountId: requester.accountId,
       userId: createId('usr'),
       name: String(name),
       email: cleanEmail,
@@ -453,11 +1079,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   }));
 
   router.get('/api/store', authenticate, asyncRoute(async (req, res) => {
-    const snapshot = await getTenantSnapshot(req.currentUser!.storeId);
+    const user = req.currentUser!;
+    const snapshot = await getTenantSnapshot(user.storeId);
+    const canManageStore = user.role === 'ADMINISTRADOR' &&
+      await hasStoreAdminAccess(user.accountId, user.id, user.storeId);
     res.json({
       ...snapshot,
-      auditLogs: req.currentUser!.role === 'ADMINISTRADOR' ? snapshot.auditLogs : [],
-      users: req.currentUser!.role === 'ADMINISTRADOR' ? snapshot.users.map(safeUser) : [],
+      auditLogs: canManageStore ? snapshot.auditLogs : [],
+      users: canManageStore ? snapshot.users.map(safeUser) : [],
     });
   }));
 

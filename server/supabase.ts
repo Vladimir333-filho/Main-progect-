@@ -80,6 +80,78 @@ export async function supabaseRequest<T>(
   return JSON.parse(raw) as T;
 }
 
+
+
+
+/** Creates a short-lived URL for an object in a private bucket. */
+export async function createPrivateStorageSignedUrl(
+  bucket: string,
+  objectPath: string,
+  expiresInSeconds = 120
+): Promise<string> {
+  const { url, key } = getConfig();
+  const safeBucket = encodeURIComponent(bucket);
+  const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${url}/storage/v1/object/sign/${safeBucket}/${safePath}`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ expiresIn: Math.max(30, Math.min(300, expiresInSeconds)) }),
+    cache: 'no-store',
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new SupabaseRequestError(response.status, raw || 'Falha ao gerar acesso temporário ao comprovativo.');
+  const parsed = raw ? JSON.parse(raw) as { signedURL?: string } : {};
+  if (!parsed.signedURL) throw new Error('O Supabase não devolveu o endereço temporário do comprovativo.');
+  if (/^https:\/\//i.test(parsed.signedURL)) return parsed.signedURL;
+  return `${url}/storage/v1${parsed.signedURL.startsWith('/') ? '' : '/'}${parsed.signedURL}`;
+}
+
+export async function deletePrivateStorageObject(bucket: string, objectPath: string): Promise<void> {
+  const { url, key } = getConfig();
+  const safeBucket = encodeURIComponent(bucket);
+  const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${url}/storage/v1/object/${safeBucket}/${safePath}`, {
+    method: 'DELETE',
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+    cache: 'no-store',
+  });
+  if (!response.ok && response.status !== 404) {
+    const details = await response.text();
+    throw new SupabaseRequestError(response.status, details || 'Falha ao remover comprovativo temporário.');
+  }
+}
+
+/** Uploads a private object using the server-only Supabase credential. */
+export async function uploadPrivateStorageObject(
+  bucket: string,
+  objectPath: string,
+  bytes: Uint8Array,
+  contentType: string
+): Promise<void> {
+  const { url, key } = getConfig();
+  const safeBucket = encodeURIComponent(bucket);
+  const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`${url}/storage/v1/object/${safeBucket}/${safePath}`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': contentType,
+      'x-upsert': 'false',
+    },
+    body: bytes,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    const details = await response.text();
+    throw new SupabaseRequestError(response.status, details || 'Falha ao guardar comprovativo.');
+  }
+}
+
 export const dbColumns = {
   storeConfig: {
     conferenceDate: 'conference_date',
@@ -89,6 +161,7 @@ export const dbColumns = {
   },
   appUser: {
     storeId: 'store_id',
+    accountId: 'account_id',
     createdAt: 'created_at',
     password: 'password_hash',
     recoveryPin: 'recovery_pin_hash',

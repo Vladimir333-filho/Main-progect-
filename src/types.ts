@@ -82,11 +82,14 @@ export interface AuditLog {
 
 export interface AppUser {
   id: string;
+  storeId?: string;
+  accountId?: string;
   name: string;
   email: string;
   role: 'ADMINISTRADOR' | 'OPERADOR';
   active: boolean;
   emailVerified?: boolean;
+  isAccountOwner?: boolean;
 }
 
 export interface DBData {
@@ -104,4 +107,10 @@ export interface BootstrapInfo {
   storeName: string;
   currency: string;
   emailConfigured?: boolean;
+}
+
+export interface AccountStore {
+  id: string;
+  name: string;
+  role: 'ADMINISTRADOR' | 'OPERADOR';
 }
