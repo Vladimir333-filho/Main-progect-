@@ -1,3 +1,4 @@
+-- Canonical SQL recovered from applied Supabase migration 20261229061558 (account_store_memberships).
 -- Per-user access to each store inside a customer account.
 -- This migration is server-only; all checks are performed by the API using service_role.
 create table if not exists public.account_store_memberships (

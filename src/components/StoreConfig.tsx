@@ -38,7 +38,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold">Configuração da Loja</h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Personalize os dados da empresa, margem de lucro padrão e moeda oficial.
+              Personalize os dados da empresa, margem de lucro e método de custeio do stock.
             </p>
           </div>
         </div>
@@ -48,7 +48,7 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             <div>
               <p className="font-bold text-sm">Configurações guardadas com sucesso!</p>
-              <p className="text-xs">Os preços de venda foram atualizados com a configuração definida.</p>
+              <p className="text-xs">As configurações da loja e o método de custeio foram guardados.</p>
             </div>
           </div>
         )}
@@ -181,6 +181,23 @@ export const StoreConfig: React.FC<StoreConfigProps> = ({ config, onSave }) => {
               />
               <p className="text-xs text-slate-500 mt-1">
                 Ex.: 30 significa acrescentar 30% ao custo de cada produto. Não é um valor em dinheiro.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Método de Custeio do Stock
+              </label>
+              <select
+                value={formData.inventoryCostMethod || 'FIFO'}
+                onChange={(e) => setFormData({ ...formData, inventoryCostMethod: e.target.value as 'FIFO' | 'LIFO' })}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 sm:py-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+              >
+                <option value="FIFO">FIFO — Primeiro a entrar, primeiro a sair</option>
+                <option value="LIFO">LIFO — Último a entrar, primeiro a sair</option>
+              </select>
+              <p className="text-xs text-slate-500 mt-1">
+                Define de que lotes é retirado o custo nas próximas saídas. O stock existente é preservado como saldo de abertura; o histórico anterior não é reconstruído.
               </p>
             </div>
 

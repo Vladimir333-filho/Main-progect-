@@ -117,6 +117,12 @@ export const Reports: React.FC<ReportsProps> = ({
   const totalCost = products.reduce((s, p) => s + p.totalCost, 0);
   const totalSale = products.reduce((s, p) => s + p.totalSale, 0);
   const totalProfit = totalSale - totalCost;
+  const realizedSales = filteredMovements.filter((m) => m.type === 'SAIDA' && !m.reversesId && !m.reversed && String(m.subType || '').toLowerCase().includes('venda'));
+  const salesWithKnownCost = realizedSales.filter((m) => typeof m.costOfGoodsSold === 'number');
+  const realizedRevenue = salesWithKnownCost.reduce((sum, m) => sum + m.totalValue, 0);
+  const realizedCostOfGoodsSold = salesWithKnownCost.reduce((sum, m) => sum + Number(m.costOfGoodsSold || 0), 0);
+  const realizedGrossProfit = realizedRevenue - realizedCostOfGoodsSold;
+  const salesWithoutKnownCost = realizedSales.length - salesWithKnownCost.length;
 
   // Export PDF using jspdf-autotable v5 functional API
   const exportPDF = () => {
@@ -144,13 +150,14 @@ export const Reports: React.FC<ReportsProps> = ({
           p.status,
         ]);
       } else if (reportType === 'entries' || reportType === 'exits') {
-        tableColumn = ['Data', 'Subtipo', 'Produto', 'Qtd', 'Total', 'Responsável'];
+        tableColumn = ['Data', 'Subtipo', 'Produto', 'Qtd', 'Total', 'CMV', 'Responsável'];
         tableRows = filteredMovements.map((m) => [
           new Date(m.date).toLocaleDateString('pt-AO'),
           m.subType,
           m.productName,
           m.quantity,
           formatCurrency(m.totalValue),
+          m.type === 'SAIDA' && m.costOfGoodsSold != null ? formatCurrency(m.costOfGoodsSold) : '-',
           m.responsible,
         ]);
       } else if (reportType === 'movements_user') {
@@ -174,7 +181,11 @@ export const Reports: React.FC<ReportsProps> = ({
         tableRows = [
           ['Valor Total ao Custo', formatCurrency(totalCost)],
           ['Valor Potencial de Venda', formatCurrency(totalSale)],
-          ['Lucro Bruto Estimado', formatCurrency(totalProfit)],
+          ['Lucro Bruto Estimado do Stock Actual', formatCurrency(totalProfit)],
+          ['Receita das Vendas com Custo Conhecido', formatCurrency(realizedRevenue)],
+          ['CMV — Custo das Mercadorias Vendidas', formatCurrency(realizedCostOfGoodsSold)],
+          ['Lucro Bruto Realizado (custo conhecido)', formatCurrency(realizedGrossProfit)],
+          ['Vendas históricas sem custo por lote', salesWithoutKnownCost],
           ['Total de Produtos Cadastrados', products.length],
         ];
       }
@@ -219,6 +230,7 @@ export const Reports: React.FC<ReportsProps> = ({
         Quantidade: m.quantity,
         'Valor Total': m.totalValue,
         Responsável: m.responsible,
+        'CMV (quando disponível)': m.type === 'SAIDA' && m.costOfGoodsSold != null ? m.costOfGoodsSold : 'Não disponível',
         Observação: m.observation || '',
       }));
     }
@@ -246,7 +258,11 @@ export const Reports: React.FC<ReportsProps> = ({
     return [
       { Indicador: 'Valor Total ao Custo', Valor: totalCost, Moeda: storeConfig.currency },
       { Indicador: 'Valor Potencial de Venda', Valor: totalSale, Moeda: storeConfig.currency },
-      { Indicador: 'Lucro Bruto Estimado', Valor: totalProfit, Moeda: storeConfig.currency },
+      { Indicador: 'Lucro Bruto Estimado do Stock Actual', Valor: totalProfit, Moeda: storeConfig.currency },
+      { Indicador: 'Receita das Vendas com Custo Conhecido', Valor: realizedRevenue, Moeda: storeConfig.currency },
+      { Indicador: 'CMV - Custo das Mercadorias Vendidas', Valor: realizedCostOfGoodsSold, Moeda: storeConfig.currency },
+      { Indicador: 'Lucro Bruto Realizado (custo conhecido)', Valor: realizedGrossProfit, Moeda: storeConfig.currency },
+      { Indicador: 'Vendas históricas sem custo por lote', Valor: salesWithoutKnownCost, Moeda: '-' },
       { Indicador: 'Total de Produtos', Valor: products.length, Moeda: '-' },
     ];
   };
@@ -651,11 +667,24 @@ export const Reports: React.FC<ReportsProps> = ({
               </div>
               <div className="bg-slate-50 p-5 sm:p-6 rounded-2xl border border-slate-200 min-w-0">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Lucro Bruto Estimado
+                  Lucro Bruto Estimado do Stock Actual
                 </p>
                 <h3 className="text-xl sm:text-2xl font-black text-indigo-600 mt-2 break-words">
                   {formatCurrency(totalProfit)}
                 </h3>
+              </div>
+              <div className="bg-slate-50 p-5 sm:p-6 rounded-2xl border border-slate-200 min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">CMV — Custo das Mercadorias Vendidas</p>
+                <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-2 break-words">{formatCurrency(realizedCostOfGoodsSold)}</h3>
+              </div>
+              <div className="bg-slate-50 p-5 sm:p-6 rounded-2xl border border-slate-200 min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Lucro Bruto Realizado (custo conhecido)</p>
+                <h3 className="text-xl sm:text-2xl font-black text-indigo-600 mt-2 break-words">{formatCurrency(realizedGrossProfit)}</h3>
+              </div>
+              <div className="bg-amber-50 p-5 sm:p-6 rounded-2xl border border-amber-200 min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Vendas históricas sem custo por lote</p>
+                <h3 className="text-xl sm:text-2xl font-black text-amber-900 mt-2 break-words">{salesWithoutKnownCost}</h3>
+                <p className="text-xs text-amber-800 mt-1">Não incluídas no lucro realizado.</p>
               </div>
             </div>
           )}

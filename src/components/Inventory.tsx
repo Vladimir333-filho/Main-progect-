@@ -155,9 +155,9 @@ export const Inventory: React.FC<InventoryProps> = ({
     if (!deleteTarget) return;
     try {
       await onDeleteProduct(deleteTarget.id);
-      onNotify('success', `Produto ${deleteTarget.name} eliminado (histórico preservado).`);
+      onNotify('success', `Produto ${deleteTarget.name} arquivado. O histórico foi preservado.`);
     } catch (err: any) {
-      onNotify('error', err.message || 'Erro ao eliminar produto.');
+      onNotify('error', err.message || 'Erro ao arquivar produto.');
     } finally {
       setDeleteTarget(null);
     }
@@ -485,7 +485,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                     <button
                       onClick={() => setDeleteTarget(prod)}
                       className="p-2 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl"
-                      title="Eliminar"
+                      title="Arquivar"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -924,9 +924,9 @@ export const Inventory: React.FC<InventoryProps> = ({
       {/* Delete Confirmation */}
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
-        title="Eliminar Produto"
-        message={`Tem certeza que deseja eliminar "${deleteTarget?.name}" (${deleteTarget?.code})? O histórico de movimentações anteriores será mantido para auditoria.`}
-        confirmLabel="Eliminar Produto"
+        title="Arquivar Produto"
+        message={`Tem certeza que deseja arquivar "${deleteTarget?.name}" (${deleteTarget?.code})? O produto sairá do catálogo, mas os movimentos e relatórios anteriores serão preservados. O stock deve estar a zero.`}
+        confirmLabel="Arquivar Produto"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />

@@ -1,3 +1,4 @@
+-- Canonical SQL recovered from applied Supabase migration 20261229071622 (add_activation_and_launch_free_period).
 alter table public.customer_accounts
   add column if not exists activated_at timestamptz;
 

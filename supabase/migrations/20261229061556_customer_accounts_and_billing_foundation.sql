@@ -1,3 +1,4 @@
+-- Canonical SQL recovered from applied Supabase migration 20261229061556 (customer_accounts_and_billing_foundation).
 -- Customer accounts, multi-store ownership and manual billing foundation.
 -- This migration is intended for review/deployment after backend changes are ready.
 -- It does not suspend existing customers or delete/alter inventory records.
