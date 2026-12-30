@@ -1320,8 +1320,15 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     if (Math.abs(qty - expectedStockQuantity) > 0.000001) {
       return res.status(400).json({ error: 'A conversão da embalagem não corresponde à quantidade de stock.' });
     }
+    const suppliedEntryUnitPrice = req.body?.unitPrice;
+    if (type === 'ENTRADA' && suppliedEntryUnitPrice !== undefined &&
+        (!Number.isFinite(Number(suppliedEntryUnitPrice)) || Number(suppliedEntryUnitPrice) < 0)) {
+      return res.status(400).json({ error: 'O custo de aquisição deve ser um valor numérico igual ou superior a zero.' });
+    }
     const basePrice = type === 'ENTRADA' ? Number(product.costPrice) : Number(product.sellingPrice);
-    const packageUnitPrice = Number((basePrice * factor).toFixed(2));
+    const packageUnitPrice = type === 'ENTRADA' && suppliedEntryUnitPrice !== undefined
+      ? Number(Number(suppliedEntryUnitPrice).toFixed(2))
+      : Number((basePrice * factor).toFixed(2));
     const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
     const result = await applyStockMovement({
       storeId,
