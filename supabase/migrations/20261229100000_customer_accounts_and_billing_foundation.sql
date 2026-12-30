@@ -7,7 +7,7 @@ create table if not exists public.customer_accounts (
   name text not null check (length(trim(name)) between 2 and 160),
   owner_user_id text,
   status text not null default 'PENDING_PAYMENT'
-    check (status in ('PENDING_PAYMENT', 'ACTIVE', 'SUSPENDED')),
+    check (status in ('PENDING_PAYMENT', 'ACTIVE', 'SUSPENDED', 'CANCELLED')),
   acquisition_fee_kz integer not null default 8900 check (acquisition_fee_kz >= 0),
   acquisition_payment_status text not null default 'PENDING'
     check (acquisition_payment_status in ('PENDING', 'PAID', 'WAIVED')),
