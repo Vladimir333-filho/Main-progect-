@@ -1133,7 +1133,10 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   router.post('/api/products', authenticate, asyncRoute(async (req, res) => {
     const storeId = req.currentUser!.storeId;
     const snapshot = await getTenantSnapshot(storeId);
-    const product = calculateProduct(req.body || {}, Number(snapshot.config.defaultProfitMargin));
+    if (Number(req.body?.quantity || 0) > 0) {
+      return res.status(409).json({ error: 'O stock inicial deve ser registado como movimento de abertura, para preservar o histórico e a valorização. Cadastre o produto com quantidade zero e registe a entrada no módulo de Movimentos.' });
+    }
+    const product = calculateProduct({ ...(req.body || {}), quantity: 0 }, Number(snapshot.config.defaultProfitMargin));
     const products = await listTenantRows('products', storeId);
     if (products.some((item) => String(item.code).toLowerCase() === product.code.toLowerCase())) {
       return res.status(400).json({ error: 'Já existe um produto com este código/referência.' });
@@ -1151,8 +1154,20 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     if (req.body?.code && products.some((item) => item.id !== current.id && String(item.code).toLowerCase() === String(req.body.code).trim().toLowerCase())) {
       return res.status(400).json({ error: 'Já existe outro produto com este código/referência.' });
     }
+    for (const field of ['quantity', 'costPrice', 'totalCost', 'totalSale']) {
+      if (req.body?.[field] !== undefined && Number(req.body[field]) !== Number(current[field] || 0)) {
+        return res.status(409).json({ error: 'Quantidade e custo de stock não podem ser alterados na edição do produto. Utilize o módulo de Movimentos para registar entradas, saídas ou ajustes auditáveis.' });
+      }
+    }
     const config = await getTenantSnapshot(storeId);
-    const updated = calculateProduct({ ...current, ...req.body, id: current.id }, Number(config.config.defaultProfitMargin));
+    const updated = calculateProduct({
+      ...current,
+      ...req.body,
+      quantity: current.quantity,
+      costPrice: current.costPrice,
+      totalCost: current.totalCost,
+      id: current.id,
+    }, Number(config.config.defaultProfitMargin));
     const saved = await updateTenantRow('products', storeId, String(current.id), updated);
     await audit(req, 'EDITAR PRODUTO', `Produto atualizado: ${updated.code} - ${updated.name}.`);
     res.json(saved);
@@ -1244,6 +1259,16 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const snapshot = await getTenantSnapshot(storeId);
     const items: Record<string, any>[] = Array.isArray(req.body?.products) ? req.body.products : [];
     const current = await listTenantRows('products', storeId);
+    // Validate the complete import before writing anything: stock quantities must
+    // enter through audited movements, never through a catalogue import.
+    const openingStockRows = items.filter((item) => {
+      const code = String(item.code || '').trim().toLowerCase();
+      const exists = current.some((product) => String(product.code).trim().toLowerCase() === code);
+      return !exists && Number(item.quantity || 0) > 0;
+    });
+    if (openingStockRows.length) {
+      return res.status(409).json({ error: 'A importação contém produtos novos com quantidade inicial. Importe primeiro o catálogo sem stock e registe as quantidades pelo módulo de Movimentos, para manter o histórico auditável.' });
+    }
     let count = 0;
     for (const item of items) {
       if (!item.code || !item.name) continue;
@@ -1252,6 +1277,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       const next = calculateProduct({
         ...(existing || {}),
         ...item,
+        ...(existing ? { quantity: existing.quantity, costPrice: existing.costPrice, totalCost: existing.totalCost } : { quantity: 0 }),
         id: existing?.id || createId('prod'),
       }, Number(snapshot.config.defaultProfitMargin));
       if (existing) {
