@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -51,6 +51,7 @@ export const Movements: React.FC<MovementsProps> = ({
   const [successMsg, setSuccessMsg] = useState('');
   const [reverseTarget, setReverseTarget] = useState<Movement | null>(null);
   const [reversing, setReversing] = useState(false);
+  const reversalInProgress = useRef(false);
 
   useEffect(() => {
     if (products.length > 0 && !products.some((p) => p.id === productId)) {
@@ -135,7 +136,9 @@ export const Movements: React.FC<MovementsProps> = ({
   };
 
   const handleConfirmReverse = async () => {
-    if (!reverseTarget || reversing) return;
+    if (!reverseTarget || reversalInProgress.current) return;
+    // A ref is updated synchronously, preventing two clicks before React rerenders.
+    reversalInProgress.current = true;
     setReversing(true);
     try {
       await onReverseMovement(reverseTarget.id);
@@ -144,6 +147,7 @@ export const Movements: React.FC<MovementsProps> = ({
     } catch (err: any) {
       onNotify('error', err.message || 'Não foi possível estornar a movimentação.');
     } finally {
+      reversalInProgress.current = false;
       setReversing(false);
     }
   };
