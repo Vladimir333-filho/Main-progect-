@@ -1,3 +1,4 @@
+-- Canonical SQL recovered from applied Supabase migration 20261229073106 (add_customer_contact_and_cancellation).
 alter table public.customer_accounts
   add column if not exists owner_phone text,
   add column if not exists owner_address text,

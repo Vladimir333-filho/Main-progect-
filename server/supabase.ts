@@ -135,6 +135,8 @@ export async function uploadPrivateStorageObject(
   const { url, key } = getConfig();
   const safeBucket = encodeURIComponent(bucket);
   const safePath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const uploadBody = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(uploadBody).set(bytes);
   const response = await fetch(`${url}/storage/v1/object/${safeBucket}/${safePath}`, {
     method: 'POST',
     headers: {
@@ -143,7 +145,7 @@ export async function uploadPrivateStorageObject(
       'Content-Type': contentType,
       'x-upsert': 'false',
     },
-    body: bytes,
+    body: uploadBody,
     cache: 'no-store',
   });
   if (!response.ok) {
@@ -158,6 +160,7 @@ export const dbColumns = {
     mainSupplier: 'main_supplier',
     supplierContact: 'supplier_contact',
     defaultProfitMargin: 'default_profit_margin',
+    inventoryCostMethod: 'inventory_cost_method',
   },
   appUser: {
     storeId: 'store_id',
@@ -181,6 +184,8 @@ export const dbColumns = {
     totalCost: 'total_cost',
     totalSale: 'total_sale',
     updatedAt: 'updated_at',
+    archivedAt: 'archived_at',
+    archivedByUserId: 'archived_by_user_id',
   },
   movement: {
     subType: 'sub_type',

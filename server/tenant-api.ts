@@ -125,6 +125,12 @@ function authRateLimitKey(req: Request, scope: 'LOGIN' | 'RECOVERY', identifier:
     .digest('hex');
 }
 
+function registrationRateLimitKey(scope: 'REGISTER_IP' | 'REGISTER_EMAIL', identifier: string): string {
+  return crypto.createHmac('sha256', getSessionSecret())
+    .update(`${scope}\0${identifier.trim().toLowerCase()}`)
+    .digest('hex');
+}
+
 async function findUserIdentifier(identifier: string): Promise<TenantUser | null> {
   const normalized = identifier.trim().toLowerCase();
   const byEmail = await findUserByEmail(normalized);
@@ -410,6 +416,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const paymentId = createId('pay');
     const storagePath = user.accountId + '/' + paymentId + '.' + extension;
     await uploadPrivateStorageObject('billing-proofs', storagePath, fileBytes, contentType);
+    let paymentInserted = false;
     try {
       await supabaseRequest<Record<string, any>[]>('billing_payments', {
         method: 'POST',
@@ -428,6 +435,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
           customer_note: customerNote,
         },
       });
+      paymentInserted = true;
       await supabaseRequest('billing_payment_events', {
         method: 'POST',
         body: {
@@ -439,7 +447,23 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         },
       });
     } catch (error) {
-      try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      // If the payment row was created but its audit event failed, remove the
+      // incomplete payment first. Keep the proof if that rollback also fails,
+      // so a surviving pending row never points to a deleted file.
+      let safeToDeleteProof = !paymentInserted;
+      if (paymentInserted) {
+        try {
+          await supabaseRequest('billing_payments', {
+            method: 'DELETE',
+            query: { id: 'eq.' + paymentId },
+            prefer: 'return=minimal',
+          });
+          safeToDeleteProof = true;
+        } catch { /* preserve proof for any payment row that may still exist */ }
+      }
+      if (safeToDeleteProof) {
+        try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      }
       // The database partial unique index is the final concurrency guard. If two
       // requests race, return the same safe conflict response as the pre-check.
       const details = error && typeof error === 'object' && 'details' in error
@@ -551,35 +575,25 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const reason = String(req.body?.reason || '').trim();
     if (accountId === 'acct-store-default') return res.status(400).json({ error: 'A conta técnica da plataforma não pode ser cancelada.' });
     if (reason.length < 5 || reason.length > 500) return res.status(400).json({ error: 'Indique o motivo do cancelamento (5 a 500 caracteres).' });
-    const accounts = await supabaseRequest<Record<string, any>[]>('customer_accounts', {
-      query: { select: 'id,status,acquisition_payment_status,next_due_at', id: 'eq.' + accountId, limit: '1' },
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    const result = await supabaseRpc<Record<string, any>>('platform_cancel_customer_account', {
+      p_account_id: accountId,
+      p_actor_user_id: req.currentUser!.id,
+      p_reason: reason,
+      p_today: today,
     });
-    const account = accounts[0];
-    if (!account) return res.status(404).json({ error: 'Conta de cliente não encontrada.' });
-    if (account.status === 'CANCELLED') return res.status(409).json({ error: 'Esta conta já está cancelada.' });
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    let unpaid = account.acquisition_payment_status !== 'PAID' && account.acquisition_payment_status !== 'WAIVED';
-    if (!unpaid && account.next_due_at && String(account.next_due_at).slice(0, 10) <= today) {
-      const approved = await supabaseRequest<Record<string, any>[]>('billing_payments', {
-        query: { select: 'id', account_id: 'eq.' + accountId, payment_type: 'eq.MONTHLY', period_start: 'eq.' + String(account.next_due_at).slice(0, 10), status: 'eq.APPROVED', limit: '1' },
-      });
-      unpaid = approved.length === 0;
+    if (!result?.success) {
+      const messages: Record<string, string> = {
+        NOT_FOUND: 'Conta de cliente não encontrada.',
+        ALREADY_CANCELLED: 'Esta conta já está cancelada.',
+        NOT_ELIGIBLE: 'O cancelamento por falta de pagamento só é permitido quando existe uma cobrança vencida e não regularizada.',
+        PENDING_PAYMENT: 'Existe um comprovativo em análise. Reveja o pagamento antes de cancelar a conta.',
+      };
+      const code = String(result?.code || 'INVALID_REQUEST');
+      return res.status(code === 'NOT_FOUND' ? 404 : 409).json({ error: messages[code] || 'Não foi possível cancelar esta conta.' });
     }
-    if (!unpaid) return res.status(409).json({ error: 'O cancelamento por falta de pagamento só é permitido quando existe uma cobrança vencida e não regularizada.' });
-    const pending = await supabaseRequest<Record<string, any>[]>('billing_payments', {
-      query: { select: 'id', account_id: 'eq.' + accountId, status: 'eq.PENDING', limit: '1' },
-    });
-    if (pending.length) return res.status(409).json({ error: 'Existe um comprovativo em análise. Reveja o pagamento antes de cancelar a conta.' });
-    const now = new Date().toISOString();
-    await supabaseRequest('customer_accounts', {
-      method: 'PATCH', query: { id: 'eq.' + accountId },
-      body: { status: 'CANCELLED', cancelled_at: now, cancelled_by_user_id: req.currentUser!.id, cancellation_reason: reason, updated_at: now },
-      prefer: 'return=minimal',
-    });
-    await supabaseRequest('app_users', {
-      method: 'PATCH', query: { account_id: 'eq.' + accountId },
-      body: { active: false }, prefer: 'return=minimal',
-    });
     res.json({ success: true, accountId, status: 'CANCELLED', message: 'Conta cancelada. Os dados e o histórico foram preservados.' });
   }));
 
@@ -638,17 +652,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     if (subject.length < 4 || subject.length > 120) return res.status(400).json({ error: 'O assunto deve ter entre 4 e 120 caracteres.' });
     if (body.length < 1 || body.length > 5000) return res.status(400).json({ error: 'A mensagem deve ter entre 1 e 5.000 caracteres.' });
     if (!user.accountId || user.accountId === 'acct-store-default') return res.status(403).json({ error: 'Esta conta não pode abrir pedidos de suporte.' });
-    const now = new Date().toISOString();
     const conversationId = createId('support');
-    await supabaseRequest('support_conversations', {
-      method: 'POST',
-      body: { id: conversationId, account_id: user.accountId, created_by_user_id: user.id, subject, status: 'OPEN', created_at: now, updated_at: now, last_message_at: now },
-      prefer: 'return=minimal',
-    });
-    await supabaseRequest('support_messages', {
-      method: 'POST',
-      body: { id: createId('message'), conversation_id: conversationId, sender_user_id: user.id, sender_role: 'CUSTOMER', body, created_at: now },
-      prefer: 'return=minimal',
+    await supabaseRpc('create_support_conversation_with_message', {
+      p_conversation_id: conversationId,
+      p_message_id: createId('message'),
+      p_account_id: user.accountId,
+      p_user_id: user.id,
+      p_subject: subject,
+      p_body: body,
     });
     res.status(201).json({ success: true, conversationId });
   }));
@@ -702,18 +713,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       return res.status(403).json({ error: 'Não tem permissão para responder a esta conversa.' });
     }
     if (String(conversation.status) === 'CLOSED') return res.status(409).json({ error: 'Esta conversa está encerrada. Peça ao suporte para reabri-la.' });
-    const now = new Date().toISOString();
-    await supabaseRequest('support_messages', {
-      method: 'POST',
-      body: { id: createId('message'), conversation_id: conversationId, sender_user_id: user.id, sender_role: isPlatformAdmin ? 'ADMIN' : 'CUSTOMER', body, created_at: now },
-      prefer: 'return=minimal',
+    const result = await supabaseRpc<Record<string, any>>('append_support_message', {
+      p_message_id: createId('message'),
+      p_conversation_id: conversationId,
+      p_user_id: user.id,
+      p_sender_role: isPlatformAdmin ? 'ADMIN' : 'CUSTOMER',
+      p_body: body,
     });
-    await supabaseRequest('support_conversations', {
-      method: 'PATCH',
-      query: { id: 'eq.' + conversationId },
-      body: { updated_at: now, last_message_at: now },
-      prefer: 'return=minimal',
-    });
+    if (!result?.success) return res.status(409).json({ error: 'Esta conversa está encerrada. Peça ao suporte para reabri-la.' });
     res.status(201).json({ success: true });
   }));
 
@@ -851,6 +858,18 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       }
       if (!phone || !/^\+?[0-9\s().-]{6,24}$/.test(String(phone).trim())) return res.status(400).json({ error: 'Introduza um número de telefone válido para contacto.' });
       if (!address || String(address).trim().length < 5 || String(address).trim().length > 250) return res.status(400).json({ error: 'Introduza o endereço completo (5 a 250 caracteres).' });
+      if (await findUserByEmail(cleanEmail)) {
+        return res.status(409).json({ error: 'Já existe uma conta registada com este email.' });
+      }
+      const registrationIp = String(req.ip || req.socket.remoteAddress || 'unknown');
+      const ipAllowed = await consumeAuthRateLimit(
+        registrationRateLimitKey('REGISTER_IP', registrationIp), 'REGISTER_IP', 5, 3600, 3600
+      );
+      if (!ipAllowed) return res.status(429).json({ error: 'Foram efectuados demasiados registos a partir desta ligação. Tente novamente mais tarde.' });
+      const emailAllowed = await consumeAuthRateLimit(
+        registrationRateLimitKey('REGISTER_EMAIL', cleanEmail), 'REGISTER_EMAIL', 3, 3600, 3600
+      );
+      if (!emailAllowed) return res.status(429).json({ error: 'Este email atingiu o limite de tentativas de registo. Tente novamente mais tarde.' });
       const code = generateSixDigitCode();
       const shouldVerify = emailConfigured();
       const user: TenantUser = {
@@ -878,22 +897,10 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         emailVerified: !shouldVerify,
         emailVerificationCodeHash: shouldVerify ? hashSecret(code) : null,
         emailVerificationExpires: shouldVerify ? Date.now() + 15 * 60 * 1000 : null,
-      });
-      await supabaseRequest('customer_accounts', {
-        method: 'PATCH',
-        query: { id: 'eq.' + user.accountId },
-        body: { owner_phone: String(phone).trim(), owner_address: String(address).trim() },
-        prefer: 'return=minimal',
+        ownerPhone: String(phone).trim(),
+        ownerAddress: String(address).trim(),
       });
       if (shouldVerify) {
-        await createAuthChallenge({
-          id: createId('challenge'),
-          storeId: user.storeId,
-          userId: user.id,
-          purpose: 'EMAIL_VERIFICATION',
-          codeHash: hashSecret(code),
-          expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-        });
         const mail = await sendEmail({
           to: user.email,
           subject: `Confirme a sua conta - ${String(storeName).trim()}`,
@@ -1089,38 +1096,77 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
   router.get('/api/store', authenticate, asyncRoute(async (req, res) => {
     const user = req.currentUser!;
     const snapshot = await getTenantSnapshot(user.storeId);
+    const movementIds = snapshot.movements
+      .filter((movement) => movement.type === 'SAIDA' && !movement.reversesId)
+      .map((movement) => String(movement.id));
+    const allocationRows: Record<string, any>[] = [];
+    for (let offset = 0; offset < movementIds.length; offset += 100) {
+      const batch = movementIds.slice(offset, offset + 100);
+      const rows = await supabaseRequest<Record<string, any>[]>('movement_lot_allocations', {
+        query: {
+          select: 'movement_id,total_cost',
+          store_id: 'eq.' + user.storeId,
+          movement_id: 'in.(' + batch.map((id) => JSON.stringify(id)).join(',') + ')',
+          limit: '10000',
+        },
+      });
+      allocationRows.push(...rows);
+    }
+    const costByMovement = new Map<string, number>();
+    for (const allocation of allocationRows) {
+      const id = String(allocation.movement_id);
+      costByMovement.set(id, (costByMovement.get(id) || 0) + Number(allocation.total_cost || 0));
+    }
+    const movements = snapshot.movements.map((movement) => ({
+      ...movement,
+      costOfGoodsSold: costByMovement.has(String(movement.id))
+        ? Number(costByMovement.get(String(movement.id))!.toFixed(2))
+        : null,
+    }));
     const canManageStore = user.role === 'ADMINISTRADOR' &&
       await hasStoreAdminAccess(user.accountId, user.id, user.storeId);
     res.json({
       ...snapshot,
+      products: snapshot.products.filter((product) => !product.archivedAt),
+      movements,
       auditLogs: canManageStore ? snapshot.auditLogs : [],
-      users: canManageStore ? snapshot.users.map(safeUser) : [],
+      users: canManageStore ? snapshot.users.map((user) => safeUser(user)) : [],
     });
   }));
 
   router.put('/api/config', authenticate, adminOnly, asyncRoute(async (req, res) => {
     const storeId = req.currentUser!.storeId;
+    if (req.body?.inventoryCostMethod !== undefined &&
+        !['FIFO', 'LIFO'].includes(String(req.body.inventoryCostMethod))) {
+      return res.status(400).json({ error: 'O método de custeio deve ser FIFO ou LIFO.' });
+    }
     const before = await getTenantSnapshot(storeId);
     const config = await updateStoreConfig(storeId, req.body || {});
     if (req.body?.defaultProfitMargin !== undefined) {
       const products = await listTenantRows('products', storeId);
-      for (const product of products) {
+      for (const product of products.filter((item) => !item.archivedAt)) {
         await updateTenantRow('products', storeId, String(product.id), calculateProduct(product, Number(config.defaultProfitMargin)));
       }
     }
-    await audit(req, 'ATUALIZAR CONFIGURAÇÃO', `Configuração atualizada: ${config.name} (${config.currency}). Anterior: ${before.config.name}.`);
+    await audit(req, 'ATUALIZAR CONFIGURAÇÃO', `Configuração actualizada: ${config.name} (${config.currency}); custeio ${config.inventoryCostMethod || 'FIFO'}. Anterior: ${before.config.name}.`);
     res.json(config);
   }));
 
   router.post('/api/products', authenticate, asyncRoute(async (req, res) => {
     const storeId = req.currentUser!.storeId;
     const snapshot = await getTenantSnapshot(storeId);
-    const product = calculateProduct(req.body || {}, Number(snapshot.config.defaultProfitMargin));
+    if (Number(req.body?.quantity || 0) > 0) {
+      return res.status(409).json({ error: 'O stock inicial deve ser registado como movimento de abertura, para preservar o histórico e a valorização. Cadastre o produto com quantidade zero e registe a entrada no módulo de Movimentos.' });
+    }
+    const product = calculateProduct({ ...(req.body || {}), quantity: 0 }, Number(snapshot.config.defaultProfitMargin));
+    const safeProduct = { ...product } as Record<string, any>;
+    delete safeProduct.archivedAt;
+    delete safeProduct.archivedByUserId;
     const products = await listTenantRows('products', storeId);
     if (products.some((item) => String(item.code).toLowerCase() === product.code.toLowerCase())) {
       return res.status(400).json({ error: 'Já existe um produto com este código/referência.' });
     }
-    const saved = await insertTenantRow('products', storeId, product);
+    const saved = await insertTenantRow('products', storeId, safeProduct);
     await audit(req, 'CADASTRAR PRODUTO', `Produto cadastrado: ${product.code} - ${product.name} (Qtd: ${product.quantity}).`);
     res.json(saved);
   }));
@@ -1130,12 +1176,28 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const products = await listTenantRows('products', storeId);
     const current = products.find((item) => item.id === req.params.id);
     if (!current) return res.status(404).json({ error: 'Produto não encontrado.' });
+    if (current.archivedAt) return res.status(409).json({ error: 'Este produto está arquivado e não pode ser editado.' });
     if (req.body?.code && products.some((item) => item.id !== current.id && String(item.code).toLowerCase() === String(req.body.code).trim().toLowerCase())) {
       return res.status(400).json({ error: 'Já existe outro produto com este código/referência.' });
     }
+    for (const field of ['quantity', 'costPrice', 'totalCost', 'totalSale']) {
+      if (req.body?.[field] !== undefined && Number(req.body[field]) !== Number(current[field] || 0)) {
+        return res.status(409).json({ error: 'Quantidade e custo de stock não podem ser alterados na edição do produto. Utilize o módulo de Movimentos para registar entradas, saídas ou ajustes auditáveis.' });
+      }
+    }
     const config = await getTenantSnapshot(storeId);
-    const updated = calculateProduct({ ...current, ...req.body, id: current.id }, Number(config.config.defaultProfitMargin));
-    const saved = await updateTenantRow('products', storeId, String(current.id), updated);
+    const updated = calculateProduct({
+      ...current,
+      ...req.body,
+      quantity: current.quantity,
+      costPrice: current.costPrice,
+      totalCost: current.totalCost,
+      id: current.id,
+    }, Number(config.config.defaultProfitMargin));
+    const safeUpdated = { ...updated } as Record<string, any>;
+    delete safeUpdated.archivedAt;
+    delete safeUpdated.archivedByUserId;
+    const saved = await updateTenantRow('products', storeId, String(current.id), safeUpdated);
     await audit(req, 'EDITAR PRODUTO', `Produto atualizado: ${updated.code} - ${updated.name}.`);
     res.json(saved);
   }));
@@ -1145,9 +1207,18 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const products = await listTenantRows('products', storeId);
     const product = products.find((item) => item.id === req.params.id);
     if (!product) return res.status(404).json({ error: 'Produto não encontrado.' });
-    await deleteTenantRow('products', storeId, String(product.id));
-    await audit(req, 'ELIMINAR PRODUTO', `Produto eliminado: ${product.code} - ${product.name}.`);
-    res.json({ success: true });
+    if (product.archivedAt) return res.status(409).json({ error: 'Este produto já está arquivado.' });
+    if (Number(product.quantity) > 0) {
+      return res.status(409).json({ error: 'Não é possível arquivar um produto com stock disponível. Registe primeiro a saída ou o ajuste auditável das unidades restantes.' });
+    }
+    const archivedAt = new Date().toISOString();
+    await updateTenantRow('products', storeId, String(product.id), {
+      archivedAt,
+      archivedByUserId: req.currentUser!.id,
+      updatedAt: archivedAt,
+    });
+    await audit(req, 'ARQUIVAR PRODUTO', `Produto arquivado; histórico preservado: ${product.code} - ${product.name}.`);
+    res.json({ success: true, archivedAt, message: 'Produto arquivado. O histórico de movimentos e relatórios foi preservado.' });
   }));
 
   router.post('/api/categories', authenticate, asyncRoute(async (req, res) => {
@@ -1176,7 +1247,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     });
     if (name !== current.name) {
       const products = await listTenantRows('products', storeId);
-      for (const product of products.filter((item) => item.category === current.name)) {
+      for (const product of products.filter((item) => !item.archivedAt && item.category === current.name)) {
         await updateTenantRow('products', storeId, String(product.id), { category: name });
       }
     }
@@ -1226,6 +1297,22 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const snapshot = await getTenantSnapshot(storeId);
     const items: Record<string, any>[] = Array.isArray(req.body?.products) ? req.body.products : [];
     const current = await listTenantRows('products', storeId);
+    // Validate the complete import before writing anything: stock quantities must
+    // enter through audited movements, never through a catalogue import.
+    const archivedMatches = items.filter((item) => current.some((product) =>
+      String(product.code).trim().toLowerCase() === String(item.code || '').trim().toLowerCase() && Boolean(product.archivedAt)
+    ));
+    if (archivedMatches.length) {
+      return res.status(409).json({ error: 'A importação contém códigos de produtos arquivados. O histórico desses produtos foi preservado; não reutilize os mesmos códigos.' });
+    }
+    const openingStockRows = items.filter((item) => {
+      const code = String(item.code || '').trim().toLowerCase();
+      const exists = current.some((product) => String(product.code).trim().toLowerCase() === code);
+      return !exists && Number(item.quantity || 0) > 0;
+    });
+    if (openingStockRows.length) {
+      return res.status(409).json({ error: 'A importação contém produtos novos com quantidade inicial. Importe primeiro o catálogo sem stock e registe as quantidades pelo módulo de Movimentos, para manter o histórico auditável.' });
+    }
     let count = 0;
     for (const item of items) {
       if (!item.code || !item.name) continue;
@@ -1234,8 +1321,11 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       const next = calculateProduct({
         ...(existing || {}),
         ...item,
+        ...(existing ? { quantity: existing.quantity, costPrice: existing.costPrice, totalCost: existing.totalCost } : { quantity: 0 }),
         id: existing?.id || createId('prod'),
       }, Number(snapshot.config.defaultProfitMargin));
+      delete (next as Record<string, any>).archivedAt;
+      delete (next as Record<string, any>).archivedByUserId;
       if (existing) {
         await updateTenantRow('products', storeId, String(existing.id), next);
         Object.assign(existing, next);
@@ -1246,7 +1336,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       count += 1;
     }
     await audit(req, 'IMPORTAÇÃO DE PRODUTOS', `${count} produtos importados/atualizados.`);
-    res.json({ success: true, count, products: await listTenantRows('products', storeId) });
+    res.json({ success: true, count, products: (await listTenantRows('products', storeId)).filter((product) => !product.archivedAt) });
   }));
 
   router.post('/api/movements', authenticate, asyncRoute(async (req, res) => {
@@ -1262,6 +1352,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const products = await listTenantRows('products', storeId);
     const product = products.find((item) => String(item.id) === String(productId || ''));
     if (!product) return res.status(404).json({ error: 'Produto não encontrado nesta loja.' });
+    if (product.archivedAt) return res.status(409).json({ error: 'Este produto está arquivado e não pode receber movimentos.' });
 
     const baseUnit = String(product.unit || 'Un');
     const requestedUnit = String(transactionUnit || baseUnit).trim();
@@ -1276,8 +1367,15 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     if (Math.abs(qty - expectedStockQuantity) > 0.000001) {
       return res.status(400).json({ error: 'A conversão da embalagem não corresponde à quantidade de stock.' });
     }
+    const suppliedEntryUnitPrice = req.body?.unitPrice;
+    if (type === 'ENTRADA' && suppliedEntryUnitPrice !== undefined &&
+        (!Number.isFinite(Number(suppliedEntryUnitPrice)) || Number(suppliedEntryUnitPrice) < 0)) {
+      return res.status(400).json({ error: 'O custo de aquisição deve ser um valor numérico igual ou superior a zero.' });
+    }
     const basePrice = type === 'ENTRADA' ? Number(product.costPrice) : Number(product.sellingPrice);
-    const packageUnitPrice = Number((basePrice * factor).toFixed(2));
+    const packageUnitPrice = type === 'ENTRADA' && suppliedEntryUnitPrice !== undefined
+      ? Number(Number(suppliedEntryUnitPrice).toFixed(2))
+      : Number((basePrice * factor).toFixed(2));
     const responsible = `${req.currentUser!.name} (${req.currentUser!.role === 'ADMINISTRADOR' ? 'ADM' : 'Operador'})`;
     const result = await applyStockMovement({
       storeId,

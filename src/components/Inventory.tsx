@@ -155,9 +155,9 @@ export const Inventory: React.FC<InventoryProps> = ({
     if (!deleteTarget) return;
     try {
       await onDeleteProduct(deleteTarget.id);
-      onNotify('success', `Produto ${deleteTarget.name} eliminado (histórico preservado).`);
+      onNotify('success', `Produto ${deleteTarget.name} arquivado. O histórico foi preservado.`);
     } catch (err: any) {
-      onNotify('error', err.message || 'Erro ao eliminar produto.');
+      onNotify('error', err.message || 'Erro ao arquivar produto.');
     } finally {
       setDeleteTarget(null);
     }
@@ -485,7 +485,7 @@ export const Inventory: React.FC<InventoryProps> = ({
                     <button
                       onClick={() => setDeleteTarget(prod)}
                       className="p-2 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl"
-                      title="Eliminar"
+                      title="Arquivar"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -644,7 +644,7 @@ export const Inventory: React.FC<InventoryProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
-              <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900"><strong>Antes de começar:</strong> os campos com * são necessários. Quantidade, custo e preço devem ser informados por unidade base.</div>
+              <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900"><strong>Antes de começar:</strong> os campos com * são necessários. O stock é movimentado separadamente para manter o histórico auditável; o produto novo começa com quantidade zero.</div>
               <div className="border-b border-slate-200 pb-2"><h4 className="text-sm font-bold text-slate-900">1. Identificação do produto</h4><p className="text-xs text-slate-500">Código, nome, categoria e unidade usada para contar o estoque.</p></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -718,11 +718,12 @@ export const Inventory: React.FC<InventoryProps> = ({
                     type="number"
                     min="0"
                     step="any"
-                    required
                     value={formData.quantity}
-                    onChange={(e) => setFormData({ ...formData, quantity: Number(e.target.value) })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+                    readOnly
+                    disabled
+                    className="w-full bg-slate-100 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600"
                   />
+                  <p className="mt-1 text-[11px] text-slate-500">{editingProduct ? 'O saldo só muda através de movimentos registados.' : 'O produto começa com stock zero. Registe a primeira entrada no módulo de Movimentos.'}</p>
                 </div>
 
                 <div>
@@ -751,8 +752,11 @@ export const Inventory: React.FC<InventoryProps> = ({
                     required
                     value={formData.costPrice}
                     onChange={(e) => setFormData({ ...formData, costPrice: Number(e.target.value) })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+                    readOnly={Boolean(editingProduct)}
+                    disabled={Boolean(editingProduct)}
+                    className="w-full bg-slate-100 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600 disabled:cursor-not-allowed"
                   />
+                  {editingProduct && <p className="mt-1 text-[11px] text-slate-500">O custo registado no stock não pode ser alterado na ficha do produto.</p>}
                 </div>
 
                 <div>
@@ -920,9 +924,9 @@ export const Inventory: React.FC<InventoryProps> = ({
       {/* Delete Confirmation */}
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
-        title="Eliminar Produto"
-        message={`Tem certeza que deseja eliminar "${deleteTarget?.name}" (${deleteTarget?.code})? O histórico de movimentações anteriores será mantido para auditoria.`}
-        confirmLabel="Eliminar Produto"
+        title="Arquivar Produto"
+        message={`Tem certeza que deseja arquivar "${deleteTarget?.name}" (${deleteTarget?.code})? O produto sairá do catálogo, mas os movimentos e relatórios anteriores serão preservados. O stock deve estar a zero.`}
+        confirmLabel="Arquivar Produto"
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />

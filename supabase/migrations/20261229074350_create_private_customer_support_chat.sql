@@ -1,3 +1,4 @@
+-- Canonical SQL recovered from applied Supabase migration 20261229074350 (create_private_customer_support_chat).
 create table if not exists public.support_conversations (
   id text primary key,
   account_id text not null references public.customer_accounts(id) on delete restrict,

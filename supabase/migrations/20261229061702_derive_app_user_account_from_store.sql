@@ -1,3 +1,4 @@
+-- Canonical SQL recovered from applied Supabase migration 20261229061702 (derive_app_user_account_from_store).
 -- Preserve compatibility with older application deployments that insert app_users
 -- with store_id only. The account identity is always derived and verified server-side.
 create or replace function public.derive_app_user_account_from_store()

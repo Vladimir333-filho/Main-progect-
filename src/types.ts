@@ -8,6 +8,7 @@ export interface StoreConfig {
   mainSupplier: string;
   supplierContact: string;
   defaultProfitMargin: number;
+  inventoryCostMethod?: 'FIFO' | 'LIFO';
   currency: string;
 }
 
@@ -70,6 +71,7 @@ export interface Movement {
   observation: string;
   reversed?: boolean;
   reversesId?: string;
+  costOfGoodsSold?: number | null;
 }
 
 export interface AuditLog {

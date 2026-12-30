@@ -97,8 +97,10 @@ export async function registerStoreAdmin(input: {
   emailVerified: boolean;
   emailVerificationCodeHash?: string | null;
   emailVerificationExpires?: number | null;
+  ownerPhone: string;
+  ownerAddress: string;
 }): Promise<void> {
-  await supabaseRpc('register_store_admin', {
+  await supabaseRpc('register_store_admin_v2', {
     p_store_id: input.storeId,
     p_store_name: input.storeName,
     p_store_slug: input.storeSlug,
@@ -110,6 +112,8 @@ export async function registerStoreAdmin(input: {
     p_email_verified: input.emailVerified,
     p_email_verification_code_hash: input.emailVerificationCodeHash || null,
     p_email_verification_expires: input.emailVerificationExpires ?? null,
+    p_owner_phone: input.ownerPhone,
+    p_owner_address: input.ownerAddress,
   });
 }
 
@@ -327,7 +331,7 @@ export async function updateTenantRow(
 }
 
 export async function deleteTenantRow(
-  table: 'products' | 'categories' | 'suppliers',
+  table: 'categories' | 'suppliers',
   storeId: string,
   id: string
 ): Promise<void> {
@@ -452,7 +456,7 @@ export async function isAuthRateLimited(keyHash: string, scope: 'LOGIN' | 'RECOV
 
 export async function consumeAuthRateLimit(
   keyHash: string,
-  scope: 'LOGIN' | 'RECOVERY',
+  scope: 'LOGIN' | 'RECOVERY' | 'REGISTER_IP' | 'REGISTER_EMAIL',
   maxAttempts: number,
   windowSeconds: number,
   blockSeconds: number
