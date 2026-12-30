@@ -440,6 +440,14 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
       });
     } catch (error) {
       try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      // The database partial unique index is the final concurrency guard. If two
+      // requests race, return the same safe conflict response as the pre-check.
+      const details = error && typeof error === 'object' && 'details' in error
+        ? String((error as { details?: unknown }).details || '')
+        : '';
+      if (paymentType === 'MONTHLY' && /23505|billing_payments_one_active_monthly_period_per_account_idx/i.test(details)) {
+        return res.status(409).json({ error: 'Já existe um pagamento submetido ou aprovado para este período. Não é necessário enviar outro comprovativo.' });
+      }
       throw error;
     }
     res.status(201).json({ success: true, paymentId, status: 'PENDING', paymentType, amountKz, periodStart, periodEnd });
