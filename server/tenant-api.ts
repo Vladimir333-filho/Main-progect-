@@ -410,6 +410,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
     const paymentId = createId('pay');
     const storagePath = user.accountId + '/' + paymentId + '.' + extension;
     await uploadPrivateStorageObject('billing-proofs', storagePath, fileBytes, contentType);
+    let paymentInserted = false;
     try {
       await supabaseRequest<Record<string, any>[]>('billing_payments', {
         method: 'POST',
@@ -428,6 +429,7 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
           customer_note: customerNote,
         },
       });
+      paymentInserted = true;
       await supabaseRequest('billing_payment_events', {
         method: 'POST',
         body: {
@@ -439,7 +441,23 @@ function makeRouter(sendEmail: MailSender, emailConfigured: () => boolean) {
         },
       });
     } catch (error) {
-      try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      // If the payment row was created but its audit event failed, remove the
+      // incomplete payment first. Keep the proof if that rollback also fails,
+      // so a surviving pending row never points to a deleted file.
+      let safeToDeleteProof = !paymentInserted;
+      if (paymentInserted) {
+        try {
+          await supabaseRequest('billing_payments', {
+            method: 'DELETE',
+            query: { id: 'eq.' + paymentId },
+            prefer: 'return=minimal',
+          });
+          safeToDeleteProof = true;
+        } catch { /* preserve proof for any payment row that may still exist */ }
+      }
+      if (safeToDeleteProof) {
+        try { await deletePrivateStorageObject('billing-proofs', storagePath); } catch { /* preserve original error */ }
+      }
       // The database partial unique index is the final concurrency guard. If two
       // requests race, return the same safe conflict response as the pre-check.
       const details = error && typeof error === 'object' && 'details' in error
