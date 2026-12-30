@@ -1,34 +1,46 @@
 name: Integration CI
+
 on:
   push:
     branches:
+      - main
       - feat/consolidated-inventory-integrity
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout consolidated branch
+      - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install dependencies
-        run: npm install --no-package-lock --no-audit --no-fund
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies from the committed lockfile
+        run: bun install --frozen-lockfile
+
       - name: TypeScript validation
-        run: npm run lint
+        run: bun run lint
+
       - name: Production build
-        run: npm run build
+        run: bun run build
+
       - name: Set up Supabase CLI
         uses: supabase/setup-cli@v1
         with:
           version: latest
+
       - name: Start local Supabase
         run: supabase start --exclude studio,edge-runtime,logflare,vector
+
       - name: Apply migrations to a clean local database
         run: supabase db reset --local
+
       - name: Run pgTAP database tests
         run: supabase test db
