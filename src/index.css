@@ -59,3 +59,55 @@ body {
 .animate-fadeIn {
   animation: fadeIn 0.2s ease-out;
 }
+
+ 
+/* Responsive interaction and content safeguards. */
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+button,
+a,
+select {
+  touch-action: manipulation;
+}
+
+.desktop-workspace,
+.desktop-workspace > * {
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .desktop-workspace {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  /* Prevent long identifiers and labels from forcing the page wider. */
+  .desktop-workspace :where(h1, h2, h3, p, label, td, th) {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 380px) {
+  .desktop-workspace {
+    padding-left: max(0.625rem, env(safe-area-inset-left));
+    padding-right: max(0.625rem, env(safe-area-inset-right));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
