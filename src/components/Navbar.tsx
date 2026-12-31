@@ -77,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {storeConfig.name} ({storeConfig.currency})
             </span>
           </div>
-          <h2 className="text-sm sm:text-lg font-bold text-slate-900 truncate mt-0.5">
+          <h2 className="hidden min-[400px]:block text-sm sm:text-lg font-bold text-slate-900 truncate mt-0.5">
             Gestão Comercial & Estoque
           </h2>
         </div>
@@ -85,13 +85,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {availableStores.length > 1 && (
-          <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700">
+          <label className="min-h-11 flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-2 py-1.5 text-xs font-semibold text-slate-700">
             <StoreIcon className="h-4 w-4 text-emerald-600" />
             <span className="hidden sm:inline">Loja</span>
             <select
               value={activeStoreId}
               onChange={(event) => onSwitchStore(event.target.value)}
-              className="max-w-[112px] sm:max-w-[180px] bg-transparent outline-none cursor-pointer"
+              className="max-w-[68px] sm:max-w-[180px] bg-transparent outline-none cursor-pointer"
               aria-label="Selecionar loja"
             >
               {availableStores.map((store) => (
