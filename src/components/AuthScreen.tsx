@@ -514,13 +514,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <UserPlus className="w-4 h-4" />
                   {bootstrapInfo.hasUsers ? 'Criar Conta' : 'Criar Conta de Administrador'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => switchView('platform-setup')}
-                  className="mt-3 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 cursor-pointer"
-                >
-                  Configurar acesso de administração da plataforma
-                </button>
               </div>
             </form>
           )}
