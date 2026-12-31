@@ -93,7 +93,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <button
             onClick={() => setIsOpen(false)}
-            className="lg:hidden text-slate-400 hover:text-white p-1.5 rounded-lg"
+            className="lg:hidden min-h-11 min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-white p-1.5 rounded-lg"
             aria-label="Fechar menu"
           >
             <X className="w-5 h-5" />
@@ -116,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setIsOpen(false);
                 }}
                 className={`
-                  w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 cursor-pointer
+                  w-full min-h-11 flex items-center gap-3 px-3.5 py-3 rounded-xl font-medium text-sm transition-all duration-200 cursor-pointer
                   ${
                     isActive
                       ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
