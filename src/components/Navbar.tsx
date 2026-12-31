@@ -65,7 +65,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
         <button
           onClick={() => setSidebarOpen(true)}
-          className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+          className="lg:hidden p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
           aria-label="Abrir menu"
         >
           <Menu className="w-6 h-6" />
@@ -77,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {storeConfig.name} ({storeConfig.currency})
             </span>
           </div>
-          <h2 className="text-sm sm:text-lg font-bold text-slate-900 truncate mt-0.5">
+          <h2 className="hidden min-[400px]:block text-sm sm:text-lg font-bold text-slate-900 truncate mt-0.5">
             Gestão Comercial & Estoque
           </h2>
         </div>
@@ -85,13 +85,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {availableStores.length > 1 && (
-          <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700">
+          <label className="min-h-11 flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 sm:px-2 py-1.5 text-xs font-semibold text-slate-700">
             <StoreIcon className="h-4 w-4 text-emerald-600" />
             <span className="hidden sm:inline">Loja</span>
             <select
               value={activeStoreId}
               onChange={(event) => onSwitchStore(event.target.value)}
-              className="max-w-[112px] sm:max-w-[180px] bg-transparent outline-none cursor-pointer"
+              className="max-w-[68px] sm:max-w-[180px] bg-transparent outline-none cursor-pointer"
               aria-label="Selecionar loja"
             >
               {availableStores.map((store) => (
@@ -107,7 +107,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               const name = window.prompt('Nome da nova loja:');
               if (name !== null) onCreateStore(name);
             }}
-            className="p-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold whitespace-nowrap"
+            className="p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold whitespace-nowrap"
             title="Adicionar outra loja à mesma conta"
           >
             + <span className="hidden sm:inline">Nova loja</span>
@@ -116,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Push Notification button */}
         <button
           onClick={requestPushPermission}
-          className="p-2 sm:px-3 sm:py-2 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+          className="p-2 min-h-11 min-w-11 sm:px-3 sm:py-2 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 rounded-xl transition-colors flex items-center justify-center sm:justify-start gap-1.5 text-xs font-bold cursor-pointer"
           title="Ativar Notificações Push"
         >
           <BellRing className="w-4 h-4 shrink-0" />
@@ -153,7 +153,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
           <button
             onClick={onLogout}
-            className="p-2 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl transition-colors shadow-xs cursor-pointer"
+            className="p-2 min-h-11 min-w-11 inline-flex items-center justify-center bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl transition-colors shadow-xs cursor-pointer"
             title="Terminar Sessão"
             aria-label="Terminar Sessão"
           >
